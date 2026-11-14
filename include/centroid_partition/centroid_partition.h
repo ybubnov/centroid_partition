@@ -4,9 +4,9 @@
 
 #pragma once
 
-#include <random>
 #include <concepts>
 #include <memory>
+#include <random>
 
 #include <hwy/highway.h>
 
@@ -16,13 +16,13 @@ namespace centroid_partition {
 namespace detail {
 
 
-template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_vector {
+template <typename T> struct simd_vector {
     using value_type = T;
 
-    Pointer _M_data;
+    std::shared_ptr<T> _M_data;
     std::size_t _M_size;
 
-    simd_vector(std::size_t size) requires (std::same_as<Pointer, std::shared_ptr<T>>)
+    simd_vector(std::size_t size)
     : _M_data(std::make_shared<T[]>(size)),
       _M_size(size)
     {}
@@ -35,15 +35,21 @@ template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_vector 
 };
 
 
-template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_matrix {
+template <typename T> struct simd_matrix {
     using value_type = T;
 
-    Pointer _M_data;
+    std::shared_ptr<T> _M_data;
     std::size_t _M_size0;
     std::size_t _M_size1;
 
-    simd_matrix(std::size_t size0, std::size_t size1) requires(std::same_as<Pointer, std::shared_ptr<T>>)
+    simd_matrix(std::size_t size0, std::size_t size1)
     : _M_data(std::make_shared<T[]>(size0 * size1)),
+      _M_size0(size0),
+      _M_size1(size1)
+    {}
+
+    simd_matrix(const T* data, std::size_t size0, std::size_t size1)
+    : _M_data(std::shared_ptr<T>(data, [](T*){})),
       _M_size0(size0),
       _M_size1(size1)
     {}
@@ -52,6 +58,18 @@ template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_matrix 
     operator[](std::size_t i, std::size_t j)
     {
         return *(_M_data.get() + _M_size1 * i + j);
+    }
+
+    auto
+    operator[](std::size_t i)
+    {
+        return simd_vector<T>(_M_data.get() + _M_size1 * i, _M_size1);
+    }
+
+    auto
+    narrow(std::size_t start, std::size_t length) const
+    {
+        return simd_matrix<T>(_M_data.get() + _M_size1 * start, length, _M_size1);
     }
 
     std::size_t
@@ -107,10 +125,21 @@ public:
     }
 
     centroid_partition&
-    operator()(const value_type* data, std::size_t size);
+    operator()(const value_type* data, std::size_t size)
+    {
+        detail::simd_matrix<T> input(data, size, _M_centroids.size1());
+        update(input);
+        return *this;
+    }
 
     // void
     // predict(const value_type* data, size_type size) const;
+
+private:
+
+    void
+    update(const detail::simd_matrix<T>& m)
+    {}
 };
 
 
