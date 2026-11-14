@@ -4,12 +4,114 @@
 
 #pragma once
 
+#include <random>
+#include <concepts>
+#include <memory>
+
 #include <hwy/highway.h>
 
 namespace centroid_partition {
 
 
-class centroid_partition {};
+namespace detail {
+
+
+template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_vector {
+    using value_type = T;
+
+    Pointer _M_data;
+    std::size_t _M_size;
+
+    simd_vector(std::size_t size) requires (std::same_as<Pointer, std::shared_ptr<T>>)
+    : _M_data(std::make_shared<T[]>(size)),
+      _M_size(size)
+    {}
+
+    inline T&
+    operator[](std::size_t i)
+    {
+        return *(_M_data.get() + i);
+    }
+};
+
+
+template <typename T, typename Pointer = std::shared_ptr<T>> struct simd_matrix {
+    using value_type = T;
+
+    Pointer _M_data;
+    std::size_t _M_size0;
+    std::size_t _M_size1;
+
+    simd_matrix(std::size_t size0, std::size_t size1) requires(std::same_as<Pointer, std::shared_ptr<T>>)
+    : _M_data(std::make_shared<T[]>(size0 * size1)),
+      _M_size0(size0),
+      _M_size1(size1)
+    {}
+
+    inline T&
+    operator[](std::size_t i, std::size_t j)
+    {
+        return *(_M_data.get() + _M_size1 * i + j);
+    }
+
+    std::size_t
+    size0() const noexcept
+    {
+        return _M_size0;
+    }
+
+    std::size_t
+    size1() const noexcept
+    {
+        return _M_size1;
+    }
+};
+
+
+} // namespace detail
+
+
+template <typename T> struct centroid_partition_options {
+    std::size_t n_epochs = 100;
+    T revival_threshold = 0.1f;
+};
+
+
+/// K-means clustering algorithm with exponential-moving-average centroid update algorithm.
+///
+/// \tparam T data type of the elements (float, double, etc.).
+template <typename T> class centroid_partition {
+private:
+    centroid_partition_options<T> _M_options;
+    detail::simd_matrix<T> _M_centroids;
+
+public:
+    using value_type = T;
+
+    /// The \ref centroid_partition constructor.
+    ///
+    /// \param k the number of clusters to form (number of centroids to generate).
+    /// \param dim dimensionality of a centroid.
+    /// \param params training parameters of the algorithm.
+    centroid_partition(
+        std::size_t k, std::size_t dim, const centroid_partition_options<T>& options = {}
+    )
+    : _M_options(options),
+      _M_centroids(k, dim)
+    {}
+
+    const centroid_partition_options<T>&
+    options() const noexcept
+    {
+        return _M_options;
+    }
+
+    centroid_partition&
+    operator()(const value_type* data, std::size_t size);
+
+    // void
+    // predict(const value_type* data, size_type size) const;
+};
 
 
 void
