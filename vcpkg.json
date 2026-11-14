@@ -1,0 +1,10 @@
+{
+  "name": "centroid-partition",
+  "version": "1.0.0",
+  "description": "SIMD-accelerated centroid clustering",
+  "homepage": "https://github.com/ybubnov/centroid_partition",
+  "dependencies": [
+    {"name": "catch2", "host": true},
+    "highway"
+  ]
+}
