@@ -4,16 +4,28 @@
 
 #pragma once
 
+#include <cassert>
 #include <concepts>
+#include <cstddef>
 #include <memory>
 #include <random>
-
-#include <hwy/highway.h>
+#include <type_traits>
 
 namespace centroid_partition {
 
 
 namespace detail {
+
+
+template <typename T>
+void
+noop_delete(T*)
+{}
+
+
+template <typename T>
+void
+simd_sub(const T* a, const T* b, T* out, std::size_t n);
 
 
 template <typename T> struct simd_vector {
@@ -23,14 +35,33 @@ template <typename T> struct simd_vector {
     std::size_t _M_size;
 
     simd_vector(std::size_t size)
-    : _M_data(std::make_shared<T[]>(size)),
+    : _M_data(new T[size](), std::default_delete<T[]>()),
       _M_size(size)
     {}
+
+    simd_vector(T* data, std::size_t size)
+    : _M_data(data, noop_delete<T>),
+      _M_size(size)
+    {}
+
+    std::size_t
+    size() const noexcept
+    {
+        return _M_size;
+    }
 
     inline T&
     operator[](std::size_t i)
     {
         return *(_M_data.get() + i);
+    }
+
+    simd_vector
+    operator-(const simd_vector& other) const
+    {
+        simd_vector result(_M_size);
+        simd_sub(_M_data.get(), other._M_data.get(), result._M_data.get(), _M_size);
+        return result;
     }
 };
 
@@ -48,8 +79,8 @@ template <typename T> struct simd_matrix {
       _M_size1(size1)
     {}
 
-    simd_matrix(const T* data, std::size_t size0, std::size_t size1)
-    : _M_data(std::shared_ptr<T>(data, [](T*){})),
+    simd_matrix(T* data, std::size_t size0, std::size_t size1)
+    : _M_data(std::shared_ptr<T>(data, noop_delete)),
       _M_size0(size0),
       _M_size1(size1)
     {}
@@ -136,7 +167,6 @@ public:
     // predict(const value_type* data, size_type size) const;
 
 private:
-
     void
     update(const detail::simd_matrix<T>& m)
     {}
@@ -144,9 +174,7 @@ private:
 
 
 void
-AddArrays(
-    const float* HWY_RESTRICT a, const float* HWY_RESTRICT b, float* HWY_RESTRICT c, size_t n
-);
+AddArrays(const float* a, const float* b, float* c, std::size_t n);
 
 
 } // namespace centroid_partition

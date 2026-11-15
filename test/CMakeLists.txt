@@ -7,7 +7,7 @@ set(project_TEST_SPEC ${CATCH_TEST_SPEC})
 find_package(Catch2 3 REQUIRED)
 
 set(project_TEST_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/test_centroid_partition.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_simd_math.cc
 )
 
 

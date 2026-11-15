@@ -29,4 +29,8 @@ set_target_properties(
     SOVERSION ${project_LIBRARY_SOVERSION}
 )
 
+# Highway re-includes source files once per SIMD target via HWY_TARGET_INCLUDE,
+# so the path in that macro must resolve from the project root.
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${PROJECT_SOURCE_DIR}/lib)
+
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy)
