@@ -4,10 +4,16 @@
 
 #pragma once
 
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <memory>
+#include <numbers>
 #include <random>
 #include <type_traits>
+
 
 namespace centroid_partition {
 
@@ -128,6 +134,13 @@ template <typename T> struct simd_vector {
     }
 
     simd_vector&
+    operator*=(const simd_vector& other) const
+    {
+        simd_mul(_M_data.get(), other._M_data.get(), _M_data.get(), _M_size);
+        return *this;
+    }
+
+    simd_vector&
     operator=(const T& value)
     {
         simd_store(_M_data.get(), _M_size, value);
@@ -184,7 +197,7 @@ template <typename T> struct simd_matrix {
     }
 
     simd_matrix&
-    operator-(const T& value)
+    operator=(const T& value)
     {
         for (std::size_t i = 0; i < _M_size0; ++i) {
             auto row = this->operator[](i);
@@ -226,9 +239,104 @@ template <typename T> struct simd_matrix {
 } // namespace detail
 
 
+/// Scaling policy of the E-means, which derive the hyperparameters of the algorithm from the
+/// size of the problem. The coefficients were fitted on the DEEP dataset, and are not optimal
+/// for very low-dimensional and tiny datasets.
+///
+/// \tparam T data type of the elements (float, double, etc.).
+template <std::floating_point T> struct default_scaling_policy {
+    // Batch law, "knee at 0.2%": B = c * k^(a_k) * n^(a_n) * T^(a_T).
+    static constexpr T batch_c = 0.035;
+    static constexpr T batch_k = 0.13;
+    static constexpr T batch_n = 0.88;
+    static constexpr T batch_t = 0.81;
+
+    // For larger datasets, batch size is divided by 8.
+    static constexpr std::size_t large_dataset = 2'000'000;
+    static constexpr T large_dataset_divisor = 8;
+
+    // Step law: a0 = c * k^(a_k) * B^(a_B) * n^(a_n) * T^(a_T).
+    static constexpr T step_c = 0.824;
+    static constexpr T step_k = -0.46;
+    static constexpr T step_b = 0.90;
+    static constexpr T step_n = -0.45;
+    static constexpr T step_t = -0.11;
+
+    /// Batch size rounded to the nearest power of two and capped at the dataset size.
+    ///
+    /// \param k the number of clusters.
+    /// \param n the number of points in the dataset.
+    /// \param epochs the number of epochs.
+    static std::size_t
+    batch_size(std::size_t k, std::size_t n, std::size_t epochs)
+    {
+        // clang-format off
+        T batch = batch_c
+            * std::pow(static_cast<T>(k), batch_k)
+            * std::pow(static_cast<T>(n), batch_n)
+            * std::pow(static_cast<T>(epochs), batch_t);
+        // clang-format on
+        if (n > large_dataset) {
+            batch /= large_dataset_divisor;
+        }
+
+        const auto b = std::max(1ul, static_cast<std::size_t>(std::round(batch)));
+        const auto lower = std::bit_floor(b);
+        const auto upper = lower << 1;
+
+        return std::min((b - lower < upper - b) ? lower : upper, n);
+    }
+
+    /// Peak step size of the cosine decay schedule of the scaling policy.
+    ///
+    /// \param k the number of clusters.
+    /// \param batch the batch size B, as returned by \ref batch_size.
+    /// \param n the number of points in the dataset.
+    /// \param epochs the number of epochs.
+    ///
+    /// \return the peak step size, in the range (0, 1].
+    static T
+    alpha0(std::size_t k, std::size_t batch, std::size_t n, std::size_t epochs)
+    {
+        // clang-format off
+        const T alpha = step_c
+            * std::pow(static_cast<T>(k), step_k)
+            * std::pow(static_cast<T>(batch), step_b)
+            * std::pow(static_cast<T>(n), step_n)
+            * std::pow(static_cast<T>(epochs), step_t);
+        // clang-format on
+
+        return std::min(alpha, T(1));
+    }
+
+    /// Step size of the t-th step update: the cosine decay of the peak step size from alpha0
+    /// at the first update to epsilon * alpha0 at the last one.
+    ///
+    ///     alpha(t) = alpha0 * (epsilon + (1 - epsilon) * 0.5 * (1 + cos(pi * t / M)))
+    ///
+    /// The decay factor of the exponential moving average is gamma(t) = 1 - alpha(t).
+    ///
+    /// \param alpha0 the peak step size, as returned by \ref alpha0.
+    /// \param t the zero-based index of the update, in the range [0, M).
+    /// \param updates the total number of updates M = epochs * floor(n / B), must be positive.
+    /// \param epsilon the fraction of the peak step size left at the end of the schedule.
+    ///
+    /// \return the step size of the update.
+    static T
+    alpha(T alpha0, std::size_t t, std::size_t updates, T epsilon)
+    {
+        const T phase = std::numbers::pi_v<T> * static_cast<T>(t) / static_cast<T>(updates);
+        const T cosine = (1 + std::cos(phase)) / 2;
+
+        return alpha0 * (epsilon + (1 - epsilon) * cosine);
+    }
+};
+
+
 template <typename T> struct centroid_partition_options {
     std::size_t seed = 1;
     std::size_t n_epochs = 100;
+    T epsilon = 0.1;
     T revival_threshold = 0.1f;
 };
 
@@ -236,11 +344,13 @@ template <typename T> struct centroid_partition_options {
 /// K-means clustering algorithm with exponential-moving-average centroid update algorithm.
 ///
 /// \tparam T data type of the elements (float, double, etc.).
-template <typename T> class centroid_partition {
+template <std::floating_point T, typename ScalingPolicy = default_scaling_policy<T>>
+class centroid_partition {
 private:
     centroid_partition_options<T> _M_options;
     detail::simd_matrix<T> _M_sums;
     detail::simd_matrix<T> _M_counts;
+    std::mt19937_64 _M_rng;
     std::size_t _M_k;
     std::size_t _M_dim;
 
@@ -258,6 +368,7 @@ public:
     : _M_options(options),
       _M_sums(k, dim),
       _M_counts(k, dim),
+      _M_rng(),
       _M_k(k),
       _M_dim(dim)
     {}
@@ -271,31 +382,51 @@ public:
     centroid_partition&
     operator()(const value_type* data, std::size_t size)
     {
-        detail::simd_matrix<T> input(data, size, _M_dim);
+        detail::simd_matrix<T> inputs(data, size, _M_dim);
 
-        const T epsilon = T(std::pow(10, -10));
-        _M_counts = epsilon;
+        const auto B = batch_size(size);
+        const auto a0 = alpha0(B, size);
+
+        const auto count_init = static_cast<T>(std::pow(10, -10));
+        _M_counts = count_init;
+        _M_sums = count_init;
 
         // Random initialization of the centroids from the input data.
-        std::mt19937_64 random_generator(_M_options.seed);
-        std::size_t row = 0;
+        _M_rng.seed(_M_options.seed);
+        auto row = 0ul;
 
-        detail::choose(size, _M_k, random_generator, [&](std::size_t index) {
-            _M_sums[row] = input[index];
-            _M_sums[row] *= epsilon;
-            ++row;
+        detail::choose(size, _M_k, _M_rng, [&](std::size_t index) {
+            _M_sums[row++] *= inputs[index];
         });
+
+        for (auto epoch = 0ul; epoch < _M_options.n_epochs; ++epoch) {
+            update(inputs);
+        }
 
         return *this;
     }
 
-    // void
-    // predict(const value_type* data, size_type size) const;
-
 private:
-    void
-    update(const detail::simd_matrix<T>& m)
-    {}
+    /// Batch size scaling law, rounded to the nearest power of two and capped at the dataset size.
+    ///
+    /// \param size the number of points in the dataset.
+    std::size_t
+    batch_size(std::size_t size) const
+    {
+        return ScalingPolicy::batch_size(_M_k, size, _M_options.n_epochs);
+    }
+
+    /// Peak step size of the cosine decay schedule of the scaling law.
+    ///
+    /// \param batch the batch size B, as returned by \ref batch_size.
+    /// \param size the number of points in the dataset.
+    ///
+    /// \return the peak step size, in the range (0, 1].
+    T
+    alpha0(std::size_t batch, std::size_t size) const
+    {
+        return ScalingPolicy::alpha0(_M_k, batch, size, _M_options.n_epochs);
+    }
 };
 
 
