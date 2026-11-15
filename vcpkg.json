@@ -5,6 +5,6 @@
   "homepage": "https://github.com/ybubnov/centroid_partition",
   "dependencies": [
     {"name": "catch2", "host": true},
-    "highway"
+    {"name": "highway", "features": ["contrib"]}
   ]
 }

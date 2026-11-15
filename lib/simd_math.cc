@@ -10,6 +10,7 @@
 // clang-format off
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
+#include <hwy/contrib/algo/copy-inl.h>
 // clang-format on
 
 #include <centroid_partition/centroid_partition.h>
@@ -25,7 +26,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 
 template <typename T>
 void
-kernel_sub(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::size_t n)
+Sub(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::size_t n)
 {
     const hn::ScalableTag<T> d;
     const std::size_t lanes = hn::Lanes(d);
@@ -38,6 +39,79 @@ kernel_sub(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out
     }
     for (; i < n; ++i) {
         out[i] = a[i] - b[i];
+    }
+}
+
+
+template <typename T>
+void
+Mul(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    const std::size_t lanes = hn::Lanes(d);
+
+    std::size_t i = 0;
+    for (; i + lanes <= n; i += lanes) {
+        auto va = hn::LoadU(d, a + i);
+        auto vb = hn::LoadU(d, b + i);
+        hn::StoreU(hn::Mul(va, vb), d, out + i);
+    }
+    for (; i < n; ++i) {
+        out[i] = a[i] * b[i];
+    }
+}
+
+
+template <typename T>
+void
+Scale(T* HWY_RESTRICT a, std::size_t n, T value)
+{
+    const hn::ScalableTag<T> d;
+    const std::size_t lanes = hn::Lanes(d);
+    const auto factor = hn::Set(d, value);
+
+    std::size_t i = 0;
+    for (; i + lanes <= n; i += lanes) {
+        hn::StoreU(hn::Mul(hn::LoadU(d, a + i), factor), d, a + i);
+    }
+    for (; i < n; ++i) {
+        a[i] *= value;
+    }
+}
+
+
+template <typename T>
+void
+Store(T* HWY_RESTRICT a, std::size_t n, const T& value)
+{
+    const hn::ScalableTag<T> d;
+    hn::Fill(d, value, n, a);
+}
+
+
+template <typename T>
+void
+Copy(T* HWY_RESTRICT dst, const T* HWY_RESTRICT src, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    hn::Copy(d, src, n, dst);
+}
+
+
+template <typename T>
+void
+Square(T* HWY_RESTRICT a, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    const std::size_t lanes = hn::Lanes(d);
+
+    std::size_t i = 0;
+    for (; i + lanes <= n; i += lanes) {
+        const auto x = hn::LoadU(d, a + i);
+        hn::StoreU(hn::Mul(x, x), d, a + i);
+    }
+    for (; i < n; ++i) {
+        a[i] *= a[i];
     }
 }
 
@@ -58,15 +132,84 @@ template <typename T>
 void
 simd_sub(const T* a, const T* b, T* out, std::size_t n)
 {
-    HWY_EXPORT_T(dispatch_sub, kernel_sub<T>);
+    HWY_EXPORT_T(dispatch_sub, Sub<T>);
     HWY_DYNAMIC_DISPATCH_T(dispatch_sub)(a, b, out, n);
 }
 
 
+template decltype(simd_sub<float>) simd_sub<float>;
+template decltype(simd_sub<double>) simd_sub<double>;
+
+
+template <typename T>
+void
+simd_mul(const T* a, const T* b, T* out, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_mul, Mul<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_mul)(a, b, out, n);
+}
+
+
+// The scalar is taken by value, so that it cannot alias an element of the array being scaled.
+template <typename T>
+void
+simd_mul(T* a, std::size_t n, T value)
+{
+    HWY_EXPORT_T(dispatch_scale, Scale<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_scale)(a, n, value);
+}
+
+
 template void
-simd_sub<float>(const float*, const float*, float*, std::size_t);
+simd_mul<float>(const float*, const float*, float*, std::size_t);
 template void
-simd_sub<double>(const double*, const double*, double*, std::size_t);
+simd_mul<double>(const double*, const double*, double*, std::size_t);
+template void
+simd_mul<float>(float*, std::size_t, float);
+template void
+simd_mul<double>(double*, std::size_t, double);
+
+
+template <typename T>
+void
+simd_store(T* a, std::size_t n, const T& value)
+{
+    HWY_EXPORT_T(dispatch_store, Store<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_store)(a, n, value);
+}
+
+
+template <typename T>
+void
+simd_store(T* dst, const T* src, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_copy, Copy<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_copy)(dst, src, n);
+}
+
+
+// The decltype shorthand is ambiguous for overloaded names, so keep complete signatures.
+template void
+simd_store<float>(float*, std::size_t, const float&);
+template void
+simd_store<double>(double*, std::size_t, const double&);
+template void
+simd_store<float>(float*, const float*, std::size_t);
+template void
+simd_store<double>(double*, const double*, std::size_t);
+
+
+template <typename T>
+void
+simd_square(T* a, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_square, Square<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_square)(a, n);
+}
+
+
+template decltype(simd_square<float>) simd_square<float>;
+template decltype(simd_square<double>) simd_square<double>;
 
 
 } // namespace detail
