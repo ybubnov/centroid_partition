@@ -242,13 +242,13 @@ template <typename T> struct simd_matrix {
         return simd_matrix<T>(_M_data.get() + _M_size1 * start, length, _M_size1);
     }
 
-    std::size_t
+    inline std::size_t
     size0() const noexcept
     {
         return _M_size0;
     }
 
-    std::size_t
+    inline std::size_t
     size1() const noexcept
     {
         return _M_size1;
@@ -292,6 +292,9 @@ template <std::floating_point T> struct default_scaling_policy {
     static constexpr T step_b = 0.90;
     static constexpr T step_n = -0.45;
     static constexpr T step_t = -0.11;
+
+    // Fraction of the peak step size left at the end of the cosine decay schedule.
+    static constexpr T step_epsilon = 0.1;
 
     /// Batch size rounded to the nearest power of two and capped at the dataset size.
     ///
@@ -355,25 +358,24 @@ template <std::floating_point T> struct default_scaling_policy {
     }
 
     /// Step size of the t-th step update: the cosine decay of the peak step size from alpha0
-    /// at the first update to epsilon * alpha0 at the last one.
+    /// at the first update to step_epsilon * alpha0 at the last one.
     ///
-    ///     alpha(t) = alpha0 * (epsilon + (1 - epsilon) * 0.5 * (1 + cos(pi * t / M)))
+    ///     alpha(t) = alpha0 * (e + (1 - e) * 0.5 * (1 + cos(pi * t / M))), e = step_epsilon
     ///
     /// The decay factor of the exponential moving average is gamma(t) = 1 - alpha(t).
     ///
     /// \param alpha0 the peak step size, as returned by \ref alpha0.
     /// \param t the zero-based index of the update, in the range [0, M).
     /// \param updates the total number of updates M, as returned by \ref updates.
-    /// \param epsilon the fraction of the peak step size left at the end of the schedule.
     ///
     /// \return the step size of the update.
     static T
-    alpha(T alpha0, std::size_t t, std::size_t updates, T epsilon)
+    alpha(T alpha0, std::size_t t, std::size_t updates)
     {
         const T phase = std::numbers::pi_v<T> * static_cast<T>(t) / static_cast<T>(updates);
         const T cosine = (1 + std::cos(phase)) / 2;
 
-        return alpha0 * (epsilon + (1 - epsilon) * cosine);
+        return alpha0 * (step_epsilon + (1 - step_epsilon) * cosine);
     }
 };
 
@@ -381,7 +383,6 @@ template <std::floating_point T> struct default_scaling_policy {
 template <typename T> struct centroid_partition_options {
     std::size_t seed = 1;
     std::size_t n_epochs = 100;
-    T epsilon = 0.1;
     T revival_threshold = 0.1f;
 };
 
@@ -501,7 +502,7 @@ private:
     T
     alpha(T peak, std::size_t t, std::size_t total) const
     {
-        return ScalingPolicy::alpha(peak, t, total, _M_options.epsilon);
+        return ScalingPolicy::alpha(peak, t, total);
     }
 };
 
