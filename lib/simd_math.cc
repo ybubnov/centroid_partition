@@ -43,6 +43,26 @@ Sub(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::
 }
 
 
+// The output may be one of the inputs (in-place add), so the pointers are not restrict.
+template <typename T>
+void
+Add(const T* a, const T* b, T* out, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    const std::size_t lanes = hn::Lanes(d);
+
+    std::size_t i = 0;
+    for (; i + lanes <= n; i += lanes) {
+        auto va = hn::LoadU(d, a + i);
+        auto vb = hn::LoadU(d, b + i);
+        hn::StoreU(hn::Add(va, vb), d, out + i);
+    }
+    for (; i < n; ++i) {
+        out[i] = a[i] + b[i];
+    }
+}
+
+
 template <typename T>
 void
 Mul(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::size_t n)
@@ -64,7 +84,7 @@ Mul(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::
 
 template <typename T>
 void
-Scale(T* HWY_RESTRICT a, std::size_t n, T value)
+MulS(T* HWY_RESTRICT a, std::size_t n, T value)
 {
     const hn::ScalableTag<T> d;
     const std::size_t lanes = hn::Lanes(d);
@@ -143,6 +163,19 @@ template decltype(simd_sub<double>) simd_sub<double>;
 
 template <typename T>
 void
+simd_add(const T* a, const T* b, T* out, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_add, Add<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_add)(a, b, out, n);
+}
+
+
+template decltype(simd_add<float>) simd_add<float>;
+template decltype(simd_add<double>) simd_add<double>;
+
+
+template <typename T>
+void
 simd_mul(const T* a, const T* b, T* out, std::size_t n)
 {
     HWY_EXPORT_T(dispatch_mul, Mul<T>);
@@ -155,7 +188,7 @@ template <typename T>
 void
 simd_mul(T* a, std::size_t n, T value)
 {
-    HWY_EXPORT_T(dispatch_scale, Scale<T>);
+    HWY_EXPORT_T(dispatch_scale, MulS<T>);
     HWY_DYNAMIC_DISPATCH_T(dispatch_scale)(a, n, value);
 }
 

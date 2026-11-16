@@ -9,9 +9,11 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <execution>
 #include <memory>
 #include <numbers>
 #include <random>
+#include <ranges>
 #include <type_traits>
 
 
@@ -30,6 +32,11 @@ noop_delete(T*)
 template <typename T>
 void
 simd_sub(const T* a, const T* b, T* out, std::size_t n);
+
+
+template <typename T>
+void
+simd_add(const T* a, const T* b, T* out, std::size_t n);
 
 
 template <typename T>
@@ -111,18 +118,18 @@ template <typename T> struct simd_vector {
     }
 
     simd_vector
-    operator-(const simd_vector& other) const
+    operator-(const simd_vector& v) const
     {
         simd_vector result(_M_size);
-        simd_sub(_M_data.get(), other._M_data.get(), result._M_data.get(), _M_size);
+        simd_sub(_M_data.get(), v._M_data.get(), result._M_data.get(), _M_size);
         return result;
     }
 
     simd_vector
-    operator*(const simd_vector& other) const
+    operator*(const simd_vector& v) const
     {
         simd_vector result(_M_size);
-        simd_mul(_M_data.get(), other._M_data.get(), result._M_data.get(), _M_size);
+        simd_mul(_M_data.get(), v._M_data.get(), result._M_data.get(), _M_size);
         return result;
     }
 
@@ -134,9 +141,16 @@ template <typename T> struct simd_vector {
     }
 
     simd_vector&
-    operator*=(const simd_vector& other) const
+    operator*=(const simd_vector& v)
     {
-        simd_mul(_M_data.get(), other._M_data.get(), _M_data.get(), _M_size);
+        simd_mul(_M_data.get(), v._M_data.get(), _M_data.get(), _M_size);
+        return *this;
+    }
+
+    simd_vector&
+    operator+=(const simd_vector& v)
+    {
+        simd_add(_M_data.get(), v._M_data.get(), _M_data.get(), _M_size);
         return *this;
     }
 
@@ -148,11 +162,9 @@ template <typename T> struct simd_vector {
     }
 
     simd_vector&
-    operator=(const simd_vector& other)
+    operator=(const simd_vector& v)
     {
-        if (_M_data.get() != other._M_data.get()) {
-            simd_store(_M_data.get(), other._M_data.get(), _M_size);
-        }
+        simd_store(_M_data.get(), v._M_data.get(), _M_size);
         return *this;
     }
 
@@ -199,20 +211,28 @@ template <typename T> struct simd_matrix {
     simd_matrix&
     operator=(const T& value)
     {
-        for (std::size_t i = 0; i < _M_size0; ++i) {
-            auto row = this->operator[](i);
-            row = value;
-        }
+        for_each([&](auto i, auto& vec) { vec = value; });
+        return *this;
+    }
+
+    simd_matrix&
+    operator*=(const T& value)
+    {
+        for_each([&](auto i, auto& vec) { vec *= value; });
+        return *this;
+    }
+
+    simd_matrix&
+    operator+=(const simd_matrix& m)
+    {
+        for_each([&](auto i, auto& vec) { vec += m[i]; });
         return *this;
     }
 
     simd_matrix&
     square_()
     {
-        for (std::size_t i = 0; i < _M_size0; ++i) {
-            auto row = this->operator[](i);
-            row.square_();
-        }
+        for_each([&](auto i, auto& vec) { vec.square_(); });
         return *this;
     }
 
@@ -232,6 +252,17 @@ template <typename T> struct simd_matrix {
     size1() const noexcept
     {
         return _M_size1;
+    }
+
+private:
+    template <typename UnaryOp>
+    void
+    for_each(UnaryOp op)
+    {
+        const auto indices = std::views::iota(0ul, _M_size0);
+        std::for_each_n(std::execution::par_unseq, indices.begin(), _M_size0, [&](std::size_t i) {
+            op(i, simd_vector<T>(_M_data.get() + _M_size1 * i, _M_size1));
+        });
     }
 };
 
@@ -309,6 +340,20 @@ template <std::floating_point T> struct default_scaling_policy {
         return std::min(alpha, T(1));
     }
 
+    /// Total number of updates of the schedule, M = epochs * floor(n / B): one update per batch,
+    /// with floor(n / B) batches in every epoch.
+    ///
+    /// \param batch the batch size, as returned by \ref batch_size.
+    /// \param n the number of points in the dataset.
+    /// \param epochs the number of epochs.
+    ///
+    /// \return the number of updates.
+    static std::size_t
+    updates(std::size_t batch, std::size_t n, std::size_t epochs)
+    {
+        return epochs * (n / batch);
+    }
+
     /// Step size of the t-th step update: the cosine decay of the peak step size from alpha0
     /// at the first update to epsilon * alpha0 at the last one.
     ///
@@ -318,7 +363,7 @@ template <std::floating_point T> struct default_scaling_policy {
     ///
     /// \param alpha0 the peak step size, as returned by \ref alpha0.
     /// \param t the zero-based index of the update, in the range [0, M).
-    /// \param updates the total number of updates M = epochs * floor(n / B), must be positive.
+    /// \param updates the total number of updates M, as returned by \ref updates.
     /// \param epsilon the fraction of the peak step size left at the end of the schedule.
     ///
     /// \return the step size of the update.
@@ -386,6 +431,7 @@ public:
 
         const auto B = batch_size(size);
         const auto a0 = alpha0(B, size);
+        const auto M = updates(B, size);
 
         const auto count_init = static_cast<T>(std::pow(10, -10));
         _M_counts = count_init;
@@ -399,8 +445,17 @@ public:
             _M_sums[row++] *= inputs[index];
         });
 
-        for (auto epoch = 0ul; epoch < _M_options.n_epochs; ++epoch) {
-            update(inputs);
+        // One update per batch, with size / B batches in every epoch.
+        for (auto epoch = 0ul, t = 0ul; epoch < _M_options.n_epochs; ++epoch) {
+            for (auto i = 0ul; i < size / B; ++i, ++t) {
+                const auto gamma = 1 - alpha(a0, t, M);
+
+                _M_counts *= gamma;
+                // _M_counts += (1 - gamma) * counts;
+
+                _M_sums *= gamma;
+                //_M_sums += (1 - gamma) * sums;
+            }
         }
 
         return *this;
@@ -426,6 +481,27 @@ private:
     alpha0(std::size_t batch, std::size_t size) const
     {
         return ScalingPolicy::alpha0(_M_k, batch, size, _M_options.n_epochs);
+    }
+
+    /// Total number of updates of the schedule.
+    ///
+    /// \param batch the batch size B, as returned by \ref batch_size.
+    /// \param size the number of points in the dataset.
+    std::size_t
+    updates(std::size_t batch, std::size_t size) const
+    {
+        return ScalingPolicy::updates(batch, size, _M_options.n_epochs);
+    }
+
+    /// Step size of the t-th update of the cosine decay schedule.
+    ///
+    /// \param peak the peak step size, as returned by \ref alpha0.
+    /// \param t the zero-based index of the update.
+    /// \param total the total number of updates, as returned by \ref updates.
+    T
+    alpha(T peak, std::size_t t, std::size_t total) const
+    {
+        return ScalingPolicy::alpha(peak, t, total, _M_options.epsilon);
     }
 };
 

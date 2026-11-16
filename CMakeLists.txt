@@ -13,6 +13,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_WARN_DEPRECATED OFF)
 
 find_package(hwy CONFIG REQUIRED)
+find_package(TBB CONFIG REQUIRED)
 
 include_directories(${PROJECT_SOURCE_DIR}/include)
 aux_source_directory(lib project_LIBRARY_SOURCES)
@@ -34,3 +35,11 @@ set_target_properties(
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${PROJECT_SOURCE_DIR}/lib)
 
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE TBB::tbb TBB::tbbmalloc)
+
+# The parallel algorithms of libc++ are experimental: par, par_unseq is only defined
+# with this flag. It is public, because the public header uses them.
+target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC
+    $<$<CXX_COMPILER_ID:AppleClang,Clang>:-fexperimental-library>)
+target_link_options(${CMAKE_PROJECT_NAME} PUBLIC
+    $<$<CXX_COMPILER_ID:AppleClang,Clang>:-fexperimental-library>)

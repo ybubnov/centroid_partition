@@ -53,6 +53,27 @@ TEMPLATE_TEST_CASE("simd_vector multiply", "[simd_vector]", float, double)
 }
 
 
+TEMPLATE_TEST_CASE("simd_vector in-place add", "[simd_vector]", float, double)
+{
+    const auto n = static_cast<std::size_t>(GENERATE(1, 3, 16, 107));
+    detail::simd_vector<TestType> a(n), b(n);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        a[i] = static_cast<TestType>(i + 1);
+        b[i] = static_cast<TestType>(i * 3) - static_cast<TestType>(5);
+    }
+
+    auto& result = (a += b);
+
+    REQUIRE(&result == &a);
+    for (std::size_t i = 0; i < n; ++i) {
+        REQUIRE(a[i] == static_cast<TestType>(i + 1) + b[i]);
+        // The right-hand side stays untouched.
+        REQUIRE(b[i] == static_cast<TestType>(i * 3) - static_cast<TestType>(5));
+    }
+}
+
+
 TEMPLATE_TEST_CASE("simd_vector in-place scalar multiply", "[simd_vector]", float, double)
 {
     const auto n = static_cast<std::size_t>(GENERATE(1, 3, 16, 107));
