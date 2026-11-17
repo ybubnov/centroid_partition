@@ -54,6 +54,11 @@ simd_mul(T* a, std::size_t n, T value);
 
 template <typename T>
 void
+simd_div(const T* a, const T* b, T* out, std::size_t n);
+
+
+template <typename T>
+void
 simd_store(T* a, std::size_t n, const T& value);
 
 
@@ -297,16 +302,28 @@ template <typename T> struct simd_matrix {
     std::size_t _M_size1;
 
     simd_matrix(std::size_t size0, std::size_t size1)
-    : _M_data(std::make_shared<T[]>(size0 * size1)),
+    : _M_data(new T[size0 * size1], std::default_delete<T[]>()),
       _M_size0(size0),
       _M_size1(size1)
     {}
 
     simd_matrix(T* data, std::size_t size0, std::size_t size1)
-    : _M_data(std::shared_ptr<T>(data, noop_delete)),
+    : _M_data(data, noop_delete<T>),
       _M_size0(size0),
       _M_size1(size1)
     {}
+
+    T*
+    data() noexcept
+    {
+        return _M_data;
+    }
+
+    const T*
+    data() const noexcept
+    {
+        return _M_data;
+    }
 
     inline T&
     operator[](std::size_t i, std::size_t j)
@@ -314,8 +331,14 @@ template <typename T> struct simd_matrix {
         return *(_M_data.get() + _M_size1 * i + j);
     }
 
-    auto
+    simd_vector<T>
     operator[](std::size_t i)
+    {
+        return simd_vector<T>(_M_data.get() + _M_size1 * i, _M_size1);
+    }
+
+    const simd_vector<T>
+    operator[](std::size_t i) const
     {
         return simd_vector<T>(_M_data.get() + _M_size1 * i, _M_size1);
     }
@@ -341,6 +364,16 @@ template <typename T> struct simd_matrix {
         return *this;
     }
 
+    simd_matrix
+    operator/(const simd_matrix& m)
+    {
+        simd_matrix result(_M_size0, _M_size1);
+        for_each([&](auto i, auto& vec) {
+            simd_div(vec.data(), m[i].data(), result[i].data(), _M_size1);
+        });
+        return result;
+    }
+
     simd_matrix&
     square_()
     {
@@ -351,7 +384,10 @@ template <typename T> struct simd_matrix {
     auto
     narrow(std::size_t start, std::size_t length) const
     {
-        return simd_matrix<T>(_M_data.get() + _M_size1 * start, length, _M_size1);
+        assert(start < _M_size0);
+
+        auto size0 = start + length < _M_size0 ? length : _M_size0 - start;
+        return simd_matrix<T>(_M_data.get() + _M_size1 * start, size0, _M_size1);
     }
 
     inline std::size_t
@@ -550,6 +586,7 @@ public:
 
         // Random initialization of the centroids from the input data.
         detail::random_choose centers(size, _M_k, _M_options.seed);
+        detail::random_shuffle shuffle(size, _M_options.seed);
 
         for (auto row = 0ul; row < centers.size(); ++row) {
             _M_sums[row] *= inputs[centers()];
@@ -559,6 +596,10 @@ public:
         for (auto epoch = 0ul, t = 0ul; epoch < _M_options.n_epochs; ++epoch) {
             for (auto i = 0ul; i < size / B; ++i, ++t) {
                 const auto gamma = 1 - alpha(a0, t, M);
+                const auto batch = inputs.narrow(shuffle() * B, B);
+
+                auto c = _M_sums / _M_counts;
+                c.square_();
 
                 _M_counts *= gamma;
                 // _M_counts += (1 - gamma) * counts;

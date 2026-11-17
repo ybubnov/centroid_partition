@@ -63,6 +63,26 @@ Add(const T* a, const T* b, T* out, std::size_t n)
 }
 
 
+// The output may be one of the inputs (in-place divide), so the pointers are not restrict.
+template <typename T>
+void
+Div(const T* a, const T* b, T* out, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    const std::size_t lanes = hn::Lanes(d);
+
+    std::size_t i = 0;
+    for (; i + lanes <= n; i += lanes) {
+        auto va = hn::LoadU(d, a + i);
+        auto vb = hn::LoadU(d, b + i);
+        hn::StoreU(hn::Div(va, vb), d, out + i);
+    }
+    for (; i < n; ++i) {
+        out[i] = a[i] / b[i];
+    }
+}
+
+
 template <typename T>
 void
 Mul(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, T* HWY_RESTRICT out, std::size_t n)
@@ -201,6 +221,19 @@ template void
 simd_mul<float>(float*, std::size_t, float);
 template void
 simd_mul<double>(double*, std::size_t, double);
+
+
+template <typename T>
+void
+simd_div(const T* a, const T* b, T* out, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_div, Div<T>);
+    HWY_DYNAMIC_DISPATCH_T(dispatch_div)(a, b, out, n);
+}
+
+
+template decltype(simd_div<float>) simd_div<float>;
+template decltype(simd_div<double>) simd_div<double>;
 
 
 template <typename T>
