@@ -2,9 +2,12 @@
 // SPDX-FileCopyrightText: 2026 Yakau Bubnou
 // SPDX-FileType: SOURCE
 
+#include <cmath>
 #include <cstddef>
+#include <type_traits>
 #include <vector>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -178,6 +181,43 @@ TEMPLATE_TEST_CASE("simd_div divides element-wise", "[simd_div]", float, double)
 
     for (std::size_t i = 0; i < n; ++i) {
         REQUIRE(in_place[i] == xs[i] / ys[i]);
+    }
+}
+
+
+TEMPLATE_TEST_CASE("simd_matrix row-wise dot product", "[simd_matrix]", float, double)
+{
+    const auto rows = static_cast<std::size_t>(GENERATE(1, 3, 16));
+    const auto cols = static_cast<std::size_t>(GENERATE(1, 3, 16, 107));
+    const auto xs = GENERATE_COPY(take(1, chunk(rows * cols, random<TestType>(-10, 10))));
+    const auto ys = GENERATE_COPY(take(1, chunk(rows * cols, random<TestType>(-10, 10))));
+    const double epsilon = std::is_same_v<TestType, float> ? 1e-4 : 1e-10;
+
+    detail::simd_matrix<TestType> a(rows, cols), b(rows, cols);
+    for (std::size_t i = 0; i < rows; ++i) {
+        for (std::size_t j = 0; j < cols; ++j) {
+            a[i, j] = xs[i * cols + j];
+            b[i, j] = ys[i * cols + j];
+        }
+    }
+
+    auto dots = a.dot(b);
+
+    REQUIRE(dots.size() == rows);
+    for (std::size_t i = 0; i < rows; ++i) {
+        // The terms can cancel, so the tolerance is relative to the sum of their magnitudes.
+        TestType expected = 0;
+        TestType scale = 0;
+        TestType expected_norm = 0;
+        for (std::size_t j = 0; j < cols; ++j) {
+            const auto x = xs[i * cols + j];
+            const auto y = ys[i * cols + j];
+            expected += x * y;
+            scale += std::abs(x * y);
+            expected_norm += x * x;
+        }
+
+        REQUIRE(dots[i] == Catch::Approx(expected).epsilon(0).margin(epsilon * scale));
     }
 }
 

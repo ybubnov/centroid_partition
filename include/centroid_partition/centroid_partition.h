@@ -72,6 +72,11 @@ void
 simd_square(T* a, std::size_t n);
 
 
+template <typename T>
+T
+simd_dot(const T* a, const T* b, std::size_t n);
+
+
 /// Random choice of k distinct integers out of [0, n), generated one at a time.
 ///
 /// Every call of the operator produces the next chosen integer using selection sampling (Knuth,
@@ -291,6 +296,13 @@ template <typename T> struct simd_vector {
         simd_square(_M_data.get(), _M_size);
         return *this;
     }
+
+    /// Dot product with another vector.
+    T
+    dot(const simd_vector& v) const
+    {
+        return simd_dot(_M_data.get(), v._M_data.get(), _M_size);
+    }
 };
 
 
@@ -379,6 +391,21 @@ template <typename T> struct simd_matrix {
     {
         for_each([&](auto i, auto& vec) { vec.square_(); });
         return *this;
+    }
+
+    /// Row-wise dot product with another matrix of the same shape. The result is undefined,
+    /// when the number of rows or columns are different in two matrices.
+    ///
+    /// \param m The matrix to multiply with.
+    ///
+    /// \return A vector with the dot product of every pair of rows, of the size of the number of
+    ///         rows. The squared norm of the rows is the dot product of the matrix with itself.
+    simd_vector<T>
+    dot(const simd_matrix& m)
+    {
+        simd_vector<T> result(_M_size0);
+        for_each([&](std::size_t i, const auto& row) { result[i] = row.dot(m[i]); });
+        return result;
     }
 
     auto
@@ -598,8 +625,8 @@ public:
                 const auto gamma = 1 - alpha(a0, t, M);
                 const auto batch = inputs.narrow(shuffle() * B, B);
 
-                auto c = _M_sums / _M_counts;
-                c.square_();
+                const auto c = _M_sums / _M_counts;
+                const auto center_norm = c.dot(c);
 
                 _M_counts *= gamma;
                 // _M_counts += (1 - gamma) * counts;

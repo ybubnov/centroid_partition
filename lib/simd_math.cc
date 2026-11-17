@@ -11,6 +11,7 @@
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
 #include <hwy/contrib/algo/copy-inl.h>
+#include <hwy/contrib/dot/dot-inl.h>
 // clang-format on
 
 #include <centroid_partition/centroid_partition.h>
@@ -60,6 +61,16 @@ Add(const T* a, const T* b, T* out, std::size_t n)
     for (; i < n; ++i) {
         out[i] = a[i] + b[i];
     }
+}
+
+
+// The inputs may be the same array (the squared norm), which is fine, since they are only read.
+template <typename T>
+T
+Dot(const T* a, const T* b, std::size_t n)
+{
+    const hn::ScalableTag<T> d;
+    return hn::Dot::Compute<0>(d, a, b, n);
 }
 
 
@@ -276,6 +287,19 @@ simd_square(T* a, std::size_t n)
 
 template decltype(simd_square<float>) simd_square<float>;
 template decltype(simd_square<double>) simd_square<double>;
+
+
+template <typename T>
+T
+simd_dot(const T* a, const T* b, std::size_t n)
+{
+    HWY_EXPORT_T(dispatch_dot, Dot<T>);
+    return HWY_DYNAMIC_DISPATCH_T(dispatch_dot)(a, b, n);
+}
+
+
+template decltype(simd_dot<float>) simd_dot<float>;
+template decltype(simd_dot<double>) simd_dot<double>;
 
 
 } // namespace detail
