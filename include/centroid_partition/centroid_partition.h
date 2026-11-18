@@ -435,7 +435,7 @@ private:
     for_each(UnaryFunc func)
     {
         const auto indices = std::views::iota(0ul, _M_size0);
-        std::for_each_n(std::execution::par_unseq, indices.begin(), _M_size0, [&](std::size_t i) {
+        std::for_each_n(std::execution::par, indices.begin(), _M_size0, [&](std::size_t i) {
             func(i, simd_vector<T>(_M_data.get() + _M_size1 * i, _M_size1));
         });
     }
@@ -626,7 +626,7 @@ public:
                 const auto batch = inputs.narrow(shuffle() * B, B);
 
                 const auto c = _M_sums / _M_counts;
-                const auto center_norm = c.dot(c);
+                const auto c_norm2 = c.dot(c);
 
                 _M_counts *= gamma;
                 // _M_counts += (1 - gamma) * counts;
