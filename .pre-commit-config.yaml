@@ -28,6 +28,7 @@ repos:
         - --check-level=exhaustive
         - --language=c++
         - --enable=warning
+        - --inline-suppr
         - -I include
         - program
         - src
