@@ -9,7 +9,7 @@
 
 #include <catch2/catch_get_random_seed.hpp>
 
-#include <centroid_partition/centroid_partition.h>
+#include <centroid_partition/simd_math.h>
 
 
 /// The random engine type used in tests.

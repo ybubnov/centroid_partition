@@ -12,7 +12,7 @@
 #include <catch2/generators/catch_generators_adapters.hpp>
 #include <catch2/generators/catch_generators_random.hpp>
 
-#include <centroid_partition/centroid_partition.h>
+#include <centroid_partition/simd_math.h>
 #include <centroid_partition/testing.h>
 
 
