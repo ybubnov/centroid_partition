@@ -11,6 +11,7 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <thread>
@@ -20,205 +21,6 @@
 
 
 namespace centroid_partition {
-
-
-namespace detail {
-
-
-/// The smallest multiple of \p multiple that is not less than \p n.
-constexpr std::size_t
-round_up(std::size_t n, std::size_t multiple) noexcept
-{
-    return (n + multiple - 1) / multiple * multiple;
-}
-
-
-/// Assigns the points to the nearest centroids and accumulates the number of the points and the
-/// sum of the points of every cluster.
-///
-/// The points are split into one contiguous block per worker, and every worker has its own counts
-/// and sums, so that no synchronization is needed. The size of a block is rounded up to a multiple
-/// of the block size of the kernel, so that a worker calls the kernel with full blocks of points,
-/// except for the last call of the last worker. When there are only a few points, fewer workers
-/// than available are used. The counts of the workers are the rows of a matrix, and the sums of
-/// the workers are the consecutive blocks of rows of another matrix. They are added in the fixed
-/// order afterwards, so that the result depends only on the number of workers and the points.
-///
-/// The result is returned as the views of the counts and the sums of the first worker, so that it
-/// stays valid until the next call.
-///
-/// The scoring parameters of the simd_search_nearest kernel are updated from the centroids at the
-/// beginning of every call. These are the transposed matrix of the centroids, so that one SIMD
-/// vector holds a coordinate of consecutive centroids, and the bias of every centroid, which is its
-/// squared norm. The number of the centroids is padded up to the number of lanes of a vector, and
-/// the padded centroids have an infinite bias, so that none of the points is ever assigned to them.
-///
-/// \tparam T Data type of the elements (float, double, etc.).
-/// \tparam BlockSize The number of points, which are assigned to the centroids by a single call of
-///         the kernel.
-template <typename T, std::size_t BlockSize = 32> class centroid_nearest_search {
-private:
-    std::size_t _M_k;
-    std::size_t _M_dim;
-    std::size_t _M_k_padded;
-    std::size_t _M_workers;
-    simd_matrix<T> _M_centers;
-    simd_vector<T> _M_bias;
-    simd_matrix<T> _M_partial_counts;
-    simd_matrix<T> _M_partial_sums;
-
-public:
-    /// The number of the points and the sum of the points of every cluster.
-    ///
-    /// These are the views of the buffers of the object, which stay valid until
-    /// the next call.
-    struct result {
-        simd_vector<T> counts;
-        simd_matrix<T> sums;
-    };
-
-    /// The \ref centroid_nearest_search constructor.
-    ///
-    /// \param k The number of clusters.
-    /// \param dim The dimensionality of a point.
-    /// \param workers The number of workers, the number of hardware threads by default.
-    centroid_nearest_search(
-        std::size_t k,
-        std::size_t dim,
-        std::size_t workers = std::max(1u, std::thread::hardware_concurrency())
-    )
-    : _M_k(k),
-      _M_dim(dim),
-      _M_k_padded(round_up(k, simd_lanes<T>())),
-      _M_workers(workers),
-      _M_centers(dim, _M_k_padded),
-      _M_bias(_M_k_padded),
-      _M_partial_counts(workers, k),
-      _M_partial_sums(workers * k, dim)
-    {
-        assert(workers > 0);
-
-        _M_centers = T(0);
-        _M_bias = std::numeric_limits<T>::infinity();
-    }
-
-    /// Assigns the points to the nearest of the centroids, in parallel, by the blocks of points.
-    ///
-    /// \param points the matrix with the points in the rows.
-    /// \param centroids the matrix of k x dim elements with the centroids in the rows.
-    /// \param out the indices of the nearest centroids, one for every point.
-    void
-    assign(const simd_matrix<T>& points, const simd_matrix<T>& centroids, index_t<T>* out)
-    {
-        assert(points.size1() == _M_dim);
-
-        update_scoring_params(centroids);
-        points.for_each_block(BlockSize, [&](std::size_t start, const simd_matrix<T>& rows) {
-            simd_search_nearest(
-                rows.data(), rows.size0(), _M_centers.data(), _M_bias.data(), _M_k_padded, _M_dim,
-                out + start
-            );
-        });
-    }
-
-    /// Assigns the points to the nearest of the centroids, and computes the number of the points
-    /// and the sum of the points of every cluster.
-    ///
-    /// \param points The matrix with the points in the rows.
-    /// \param centroids The matrix of k x dim elements with the centroids in the rows.
-    ///
-    /// \return the counts and the sums, which stay valid until the next call.
-    result
-    operator()(const simd_matrix<T>& points, const simd_matrix<T>& centroids)
-    {
-        assert(points.size1() == _M_dim);
-
-        update_scoring_params(centroids);
-
-        // A block of points is the whole range of a worker, so the index of the block is the index
-        // of the worker. The block is a multiple of the kernel block, and it is never empty.
-        const std::size_t n = points.size0();
-        const std::size_t share = std::max(1ul, (n + _M_workers - 1) / _M_workers);
-        const std::size_t block_size = round_up(share, BlockSize);
-
-        // The workers, which do not get a block, are cleared as well, as the result is empty then.
-        _M_partial_counts = T(0);
-        _M_partial_sums = T(0);
-
-        points.for_each_block(block_size, [&](std::size_t i, const simd_matrix<T>& block) {
-            dispatch_nearest_search(i / block_size, block);
-        });
-
-        // In order to keep a number of memory low, accumulate the counts and the sums
-        // into partial sums and counts dedicate for the worker 0.
-        auto counts = _M_partial_counts[0];
-        auto sums = _M_partial_sums.narrow(0, _M_k);
-
-        const std::size_t blocks = (n + block_size - 1) / block_size;
-        for (std::size_t w = 1; w < blocks; ++w) {
-            counts += _M_partial_counts[w];
-            sums += _M_partial_sums.narrow(_M_k * w, _M_k);
-        }
-
-        return {counts, sums};
-    }
-
-private:
-    /// Updates the scoring parameters of the kernel from the centroids: writes the transposed
-    /// centroids, and computes their squared norms for the bias.
-    ///
-    /// \param c the matrix of k x dim elements with the centroids in the rows.
-    void
-    update_scoring_params(const simd_matrix<T>& c)
-    {
-        assert(c.size0() == _M_k && c.size1() == _M_dim);
-
-        for (std::size_t t = 0; t < _M_dim; ++t) {
-            for (std::size_t j = 0; j < _M_k; ++j) {
-                _M_centers[t, j] = c[j, t];
-            }
-        }
-
-        simd_matrix<T>::dot(c, c, _M_bias);
-    }
-
-    /// Searches the nearest centroids for the range of points of a single worker, by the blocks of
-    /// points, and adds the counts and the sums to those of the worker, which must be cleared.
-    /// Workers write only to their own counts and sums, so the calls for different workers do not
-    /// interfere.
-    ///
-    /// \param w the index of the worker.
-    /// \param points the matrix with the points of the worker in the rows.
-    void
-    dispatch_nearest_search(std::size_t w, const simd_matrix<T>& points)
-    {
-        // The counts and the sums of the worker.
-        auto counts = _M_partial_counts[w];
-        auto sums = _M_partial_sums.narrow(_M_k * w, _M_k);
-
-        std::array<index_t<T>, BlockSize> idx;
-        const std::size_t n = points.size0();
-
-        for (std::size_t start = 0; start < n; start += BlockSize) {
-            const std::size_t length = std::min(BlockSize, n - start);
-            const auto points_subset = points.narrow(start, length);
-
-            simd_search_nearest(
-                points_subset.data(), length, _M_centers.data(), _M_bias.data(), _M_k_padded,
-                _M_dim, idx.data()
-            );
-
-            // Every point is added to the sum of its cluster, a row of the matrix of sums.
-            for (std::size_t i = 0; i < length; ++i) {
-                counts[idx[i]] += T(1);
-                sums[idx[i]] += points_subset[i];
-            }
-        }
-    }
-};
-
-
-} // namespace detail
 
 
 /// Scaling policy of the E-means, which derive the hyperparameters of the algorithm from the
@@ -246,11 +48,6 @@ template <std::floating_point T> struct default_scaling_policy {
 
     // Fraction of the peak step size left at the end of the cosine decay schedule.
     static constexpr T step_epsilon = 0.1;
-
-    // The peak step size is kept below one, so that the decay factor 1 - alpha stays positive.
-    // Otherwise, the count and the sum of a cluster without points would turn to zero, and its
-    // centroid to 0 / 0.
-    static constexpr T step_max = T(1) - T(1e-6);
 
     /// Batch size rounded to the nearest power of two and capped at the dataset size.
     ///
@@ -284,7 +81,7 @@ template <std::floating_point T> struct default_scaling_policy {
     /// \param n the number of points in the dataset.
     /// \param epochs the number of epochs.
     ///
-    /// \return the peak step size, in the range (0, step_max].
+    /// \return the peak step size, in the range (0, 1-eps].
     static T
     alpha0(std::size_t k, std::size_t batch, std::size_t n, std::size_t epochs)
     {
@@ -296,7 +93,7 @@ template <std::floating_point T> struct default_scaling_policy {
             * std::pow(static_cast<T>(epochs), step_t);
         // clang-format on
 
-        return std::min(alpha, step_max);
+        return std::min(alpha, 1 - std::numeric_limits<T>::epsilon());
     }
 
     /// Total number of updates of the schedule, M = epochs * floor(n / B): one update per batch,
@@ -336,6 +133,327 @@ template <std::floating_point T> struct default_scaling_policy {
 };
 
 
+namespace detail {
+
+
+/// The smallest multiple of \p multiple that is not less than \p n.
+constexpr std::size_t
+round_up(std::size_t n, std::size_t multiple) noexcept
+{
+    return (n + multiple - 1) / multiple * multiple;
+}
+
+
+/// The function, which ranks the centroids for a point, and which is evaluated by the
+/// \ref simd_search_nearest kernel.
+///
+/// The score of a point x for the centroid c_j is ||c_j||^2 - 2 * x . c_j, and the lower score
+/// ranks higher. It is the squared Euclidean distance without the term ||x||^2, which is the same
+/// for every centroid, so the centroids are ranked in the same order as by the distance, while the
+/// score itself is cheaper to compute.
+///
+/// The matrix of the centroids is transposed, so that one SIMD vector holds a coordinate of
+/// consecutive centroids, and the bias of a centroid is its squared norm. The number of the
+/// centroids is padded up to the number of lanes of a vector, and the padded centroids have an
+/// infinite bias, so that they never rank first.
+///
+/// \tparam T Data type of the elements (float, double, etc.).
+template <typename T> class centroid_ranking_function {
+private:
+    std::size_t _M_k;
+    std::size_t _M_dim;
+    std::size_t _M_k_padded;
+    simd_matrix<T> _M_centroids;
+    simd_vector<T> _M_bias;
+
+public:
+    /// The \ref centroid_ranking_function constructor. The centroids are zero until they are set.
+    ///
+    /// \param k The number of centroids.
+    /// \param dim The dimensionality of a centroid.
+    centroid_ranking_function(std::size_t k, std::size_t dim)
+    : _M_k(k),
+      _M_dim(dim),
+      _M_k_padded(round_up(k, simd_lanes<T>())),
+      _M_centroids(dim, _M_k_padded),
+      _M_bias(_M_k_padded)
+    {
+        assert(k > 0 && dim > 0);
+
+        _M_centroids = T(0);
+        _M_bias = std::numeric_limits<T>::infinity();
+    }
+
+    /// The number of centroids.
+    std::size_t
+    k() const noexcept
+    {
+        return _M_k;
+    }
+
+    /// The dimensionality of a centroid.
+    std::size_t
+    dim() const noexcept
+    {
+        return _M_dim;
+    }
+
+    /// Updates the parameters of the function from the centroids: writes the transposed centroids,
+    /// and computes their squared norms for the bias.
+    ///
+    /// \param centroids The matrix of k x dim elements with the centroids in the rows.
+    void
+    set(const simd_matrix<T>& centroids)
+    {
+        assert(centroids.size0() == _M_k && centroids.size1() == _M_dim);
+
+        for (std::size_t t = 0; t < _M_dim; ++t) {
+            for (std::size_t j = 0; j < _M_k; ++j) {
+                _M_centroids[t, j] = centroids[j, t];
+            }
+        }
+
+        simd_matrix<T>::dot(centroids, centroids, _M_bias);
+    }
+
+    /// Updates the parameters of the function from the centroids of a row-major array.
+    ///
+    /// \param centroids The k x dim elements with the centroids in the rows.
+    void
+    set(const T* centroids)
+    {
+        // The matrix is a view, which is only read, so the constness of the data is dropped.
+        set(simd_matrix<T>(const_cast<T*>(centroids), _M_k, _M_dim));
+    }
+
+    /// Finds the nearest centroid of every point.
+    ///
+    /// \param points The matrix with the points in the rows.
+    /// \param indices The indices of the nearest centroids, one for every point.
+    void
+    operator()(const simd_matrix<T>& points, simd_vector<integer_type_t<T>>& indices) const
+    {
+        assert(points.size1() == _M_dim);
+        assert(indices.size() == points.size0());
+
+        simd_search_nearest(
+            points.data(),
+            points.size0(),
+            _M_centroids.data(),
+            _M_bias.data(),
+            _M_k_padded,
+            _M_dim,
+            indices.data()
+        );
+    }
+};
+
+
+/// Assigns the points to the nearest centroids and accumulates the number of the points and the
+/// sum of the points of every cluster, which is the step of the training on a batch of points.
+///
+/// The points are split into one contiguous block per worker, and every worker has its own counts
+/// and sums, so that no synchronization is needed. The size of a block is rounded up to a multiple
+/// of the block size of the kernel, so that a worker calls the kernel with full blocks of points,
+/// except for the last call of the last worker. When there are only a few points, fewer workers
+/// than available are used. The counts of the workers are the rows of a matrix, and the sums of
+/// the workers are the consecutive blocks of rows of another matrix. They are added in the fixed
+/// order afterwards, so that the result depends only on the number of workers and the points.
+///
+/// The result is returned as the views of the counts and the sums of the first worker, so that it
+/// stays valid until the next call.
+///
+/// \tparam T Data type of the elements (float, double, etc.).
+/// \tparam BlockSize The number of points, which are assigned to the centroids by a single call of
+///         the kernel.
+template <typename T, std::size_t BlockSize = 32> class centroid_partition_search {
+private:
+    centroid_ranking_function<T> _M_ranking;
+    std::size_t _M_workers;
+    simd_matrix<T> _M_partial_counts;
+    simd_matrix<T> _M_partial_sums;
+
+public:
+    /// The number of the points and the sum of the points of every cluster.
+    ///
+    /// These are the views of the buffers of the object, which stay valid until
+    /// the next call.
+    struct result {
+        simd_vector<T> counts;
+        simd_matrix<T> sums;
+    };
+
+    /// The \ref centroid_partition_search constructor.
+    ///
+    /// \param k The number of clusters.
+    /// \param dim The dimensionality of a point.
+    /// \param workers The number of workers, the number of hardware threads by default.
+    centroid_partition_search(
+        std::size_t k,
+        std::size_t dim,
+        std::size_t workers = std::max<std::size_t>(1, std::thread::hardware_concurrency())
+    )
+    : _M_ranking(k, dim),
+      _M_workers(workers),
+      _M_partial_counts(workers, k),
+      _M_partial_sums(workers * k, dim)
+    {
+        assert(workers > 0);
+    }
+
+    /// Sets the centroids, to which the points are assigned by the following calls.
+    ///
+    /// \param centroids The matrix of k x dim elements with the centroids in the rows.
+    void
+    set_centroids(const simd_matrix<T>& centroids)
+    {
+        _M_ranking.set(centroids);
+    }
+
+    /// Assigns the points to the nearest centroids, and computes the number of the points and the
+    /// sum of the points of every cluster.
+    ///
+    /// \param points The matrix with the points in the rows.
+    ///
+    /// \return the counts and the sums, which stay valid until the next call.
+    result
+    operator()(const simd_matrix<T>& points)
+    {
+        assert(points.size1() == _M_ranking.dim());
+
+        const std::size_t k = _M_ranking.k();
+
+        // A block of points is the whole range of a worker, so the index of the block is the index
+        // of the worker. The block is a multiple of the kernel block, and it is never empty.
+        const std::size_t n = points.size0();
+        const std::size_t share = std::max<std::size_t>(1, (n + _M_workers - 1) / _M_workers);
+        const std::size_t block_size = round_up(share, BlockSize);
+
+        // The workers, which do not get a block, are cleared as well, as the result is empty then.
+        _M_partial_counts = T(0);
+        _M_partial_sums = T(0);
+
+        points.for_each_block(block_size, [&](std::size_t i, const simd_matrix<T>& block) {
+            dispatch_search_nearest(i / block_size, block);
+        });
+
+        // In order to keep a number of memory low, accumulate the counts and the sums
+        // into partial sums and counts dedicate for the worker 0.
+        auto counts = _M_partial_counts[0];
+        auto sums = _M_partial_sums.narrow(0, k);
+
+        const std::size_t blocks = (n + block_size - 1) / block_size;
+        for (std::size_t w = 1; w < blocks; ++w) {
+            counts += _M_partial_counts[w];
+            sums += _M_partial_sums.narrow(k * w, k);
+        }
+
+        return {counts, sums};
+    }
+
+private:
+    /// Searches the nearest centroids for the range of points of a single worker, by the blocks of
+    /// points, and adds the counts and the sums to those of the worker, which must be cleared.
+    /// Workers write only to their own counts and sums, so the calls for different workers do not
+    /// interfere.
+    ///
+    /// \param w The index of the worker.
+    /// \param points The matrix with the points of the worker in the rows.
+    void
+    dispatch_search_nearest(std::size_t w, const simd_matrix<T>& points)
+    {
+        const std::size_t k = _M_ranking.k();
+
+        // The counts and the sums of the worker.
+        auto counts = _M_partial_counts[w];
+        auto sums = _M_partial_sums.narrow(k * w, k);
+
+        std::array<integer_type_t<T>, BlockSize> idx;
+        const std::size_t n = points.size0();
+
+        for (std::size_t start = 0; start < n; start += BlockSize) {
+            const std::size_t length = std::min(BlockSize, n - start);
+            const auto points_subset = points.narrow(start, length);
+
+            simd_vector<integer_type_t<T>> block_indices(idx.data(), length);
+            _M_ranking(points_subset, block_indices);
+
+            // Every point is added to the sum of its cluster, a row of the matrix of sums.
+            for (std::size_t i = 0; i < length; ++i) {
+                counts[idx[i]] += T(1);
+                sums[idx[i]] += points_subset[i];
+            }
+        }
+    }
+};
+
+
+} // namespace detail
+
+
+/// Searches the nearest centroid of every point.
+///
+/// The centroids are given to the constructor, and they do not change afterwards, so the call
+/// operator is constant, and it can be called from several threads at once. The points are split
+/// into the blocks, which are searched in parallel.
+///
+/// The points and the centroids are the rows of the row-major arrays, so that the range of the
+/// points [first, last) consists of n * dim elements, and the centroids are k * dim elements:
+///
+/// ```c++
+/// centroid_nearest_search search(k, dim, centroids);
+/// search(points, points + n * dim, indices);
+/// ```
+///
+/// \tparam T Data type of the elements (float or double).
+/// \tparam BlockSize The number of points, which are assigned to the centroids by a single call of
+///         the kernel, and which make a block of the parallel search.
+template <std::floating_point T, std::size_t BlockSize = 32> class centroid_nearest_search {
+private:
+    detail::centroid_ranking_function<T> _M_ranking;
+
+public:
+    using value_type = T;
+    using index_type = detail::integer_type_t<T>;
+
+    /// The \ref centroid_nearest_search constructor.
+    ///
+    /// \param k The number of centroids.
+    /// \param dim The dimensionality of a centroid.
+    /// \param centroids The k x dim elements with the centroids in the rows. They are copied, and
+    ///        the array is not needed after the call.
+    centroid_nearest_search(std::size_t k, std::size_t dim, const T* centroids)
+    : _M_ranking(k, dim)
+    {
+        _M_ranking.set(centroids);
+    }
+
+    /// Finds the index of the nearest centroid of every point.
+    ///
+    /// \param first The first element of the n x dim elements with the points in the rows.
+    /// \param last The element after the last one, so that last - first is a multiple of dim.
+    /// \param indices The n indices of the nearest centroids, one for every point.
+    void
+    operator()(const T* first, const T* last, index_type* indices) const
+    {
+        const std::size_t dim = _M_ranking.dim();
+        const auto length = static_cast<std::size_t>(std::distance(first, last));
+        assert(length % dim == 0);
+
+        // The matrix is a view, which is only read, so the constness of the data is dropped.
+        const detail::simd_matrix<T> points(const_cast<T*>(first), length / dim, dim);
+
+        points.for_each_block(
+            BlockSize,
+            [&](std::size_t start, const detail::simd_matrix<T>& block) {
+                detail::simd_vector<index_type> block_indices(indices + start, block.size0());
+                _M_ranking(block, block_indices);
+            }
+        );
+    }
+};
+
+
 template <typename T> struct centroid_partition_options {
     std::size_t seed = 1;
     std::size_t n_epochs = 100;
@@ -345,7 +463,28 @@ template <typename T> struct centroid_partition_options {
 
 /// K-means clustering algorithm with exponential-moving-average centroid update algorithm.
 ///
+/// The points and the centroids are the rows of the row-major arrays, so that the range of n points
+/// [first, last) consists of n * dim elements, and the centroids are k * dim elements. The call
+/// operator trains the centroids on the points, and either returns the centroids, or the indices
+/// of the nearest centroids of the points, or both:
+///
+/// ```c++
+/// centroid_partition::centroid_partition<float> clustering(5, 128);
+///
+/// std::vector<float> centroids(5 * 128);
+/// std::vector<centroid_partition::centroid_partition<float>::index_type> indices(n);
+///
+/// clustering(points, points + n * 128, centroids.data());
+/// clustering(points, points + n * 128, indices.data());
+/// clustering(points, points + n * 128, indices.data(), centroids.data());
+/// ```
+///
+/// The centroids can be used afterwards to find the nearest centroids of other points, see
+/// \ref centroid_nearest_search.
+///
 /// \tparam T data type of the elements (float, double, etc.).
+/// \tparam ScalingPolicy the policy, which derives the hyperparameters from the size of the
+///         problem.
 template <std::floating_point T, typename ScalingPolicy = default_scaling_policy<T>>
 class centroid_partition {
 private:
@@ -357,12 +496,13 @@ private:
 
 public:
     using value_type = T;
+    using index_type = detail::integer_type_t<value_type>;
 
     /// The \ref centroid_partition constructor.
     ///
-    /// \param k the number of clusters to form (number of centroids to generate).
-    /// \param dim dimensionality of a centroid.
-    /// \param params training parameters of the algorithm.
+    /// \param k The number of clusters to form.
+    /// \param dim The dimensionality of a centroid.
+    /// \param options The training parameters of the algorithm.
     centroid_partition(
         std::size_t k, std::size_t dim, const centroid_partition_options<T>& options = {}
     )
@@ -379,11 +519,70 @@ public:
         return _M_options;
     }
 
-    centroid_partition&
-    operator()(const value_type* data, std::size_t size)
+    /// Trains the centroids on the points, and finds the nearest centroid of every point.
+    ///
+    /// Every call trains from scratch: the centroids are initialized with randomly chosen points,
+    /// the random choice is seeded with the seed of the options, and they are updated by the
+    /// batches of the points. The indices refer to the centroids, which the training has produced,
+    /// so a point can be assigned to a different cluster than it was during the training.
+    ///
+    /// \param first The first point of the n x dim points, where n is not less than the
+    ///        number of clusters.
+    /// \param last The point after the last one, so that last - first is a multiple of dim.
+    /// \param indices The n indices of the nearest centroids, one for every point.
+    void
+    operator()(const value_type* first, const value_type* last, index_type* indices)
     {
+        detail::simd_matrix<T> centroids(_M_k, _M_dim);
+
+        (*this)(first, last, centroids.data());
+
+        centroid_nearest_search<T> nearest_search(_M_k, _M_dim, centroids.data());
+        nearest_search(first, last, indices);
+    }
+
+    /// Trains the centroids on the points, and finds the nearest centroid of every point. It is
+    /// the combination of the other two overloads, with the same training.
+    ///
+    /// \param first The first point of the n x dim points, where n is not less than the
+    ///        number of clusters.
+    /// \param last The point after the last one, so that last - first is a multiple of dim.
+    /// \param indices The n indices of the nearest centroids, one for every point.
+    /// \param centroids The k x dim centroids, to which the indices refer.
+    void
+    operator()(
+        const value_type* first,
+        const value_type* last,
+        index_type* indices,
+        value_type* centroids
+    )
+    {
+        (*this)(first, last, centroids);
+
+        centroid_nearest_search<T> nearest_search(_M_k, _M_dim, centroids);
+        nearest_search(first, last, indices);
+    }
+
+    /// Trains the centroids on the points.
+    ///
+    /// The centroids are initialized with randomly chosen points, the random choice is seeded with
+    /// the seed of the options. The points are split into the batches of the size, which is
+    /// derived by the scaling policy from the size of the problem. The batches of a fresh shuffle
+    /// of the points update the exponential moving average of the centroids, and the number of the
+    /// epochs is set by the options. Every call trains from scratch.
+    ///
+    /// \param first The first point of the n x dim points, where n is not less than the
+    ///        number of clusters.
+    /// \param last The point after the last one, so that last - first is a multiple of dim.
+    /// \param centroids The k x dim centroids, to which the indices refer.
+    void
+    operator()(const value_type* first, const value_type* last, value_type* centroids)
+    {
+        // The range consists of the elements of the points, which are the rows of the matrix.
+        const auto size = static_cast<std::size_t>(std::distance(first, last)) / _M_dim;
+
         // The matrix is a view, which is only read, so the constness of the data is dropped.
-        detail::simd_matrix<T> inputs(const_cast<value_type*>(data), size, _M_dim);
+        detail::simd_matrix<T> inputs(const_cast<value_type*>(first), size, _M_dim);
 
         const auto B = batch_size(size);
         const auto a0 = alpha0(B, size);
@@ -394,36 +593,41 @@ public:
         _M_sums = count_init;
 
         // Random initialization of the centroids from the input data.
-        detail::random_choose centers(size, _M_k, _M_options.seed);
-
-        for (auto row = 0ul; row < centers.size(); ++row) {
-            _M_sums[row] *= inputs[centers()];
+        detail::random_choose centroid_selection(size, _M_k, _M_options.seed);
+        for (auto k = 0ul; k < _M_k; ++k) {
+            _M_sums[k] *= inputs[centroid_selection()];
         }
 
-        // The workspace, which is reused by all the batches.
-        detail::simd_matrix<T> centroids(_M_k, _M_dim);
-        detail::centroid_nearest_search<T> nearest_search(_M_k, _M_dim);
+        detail::simd_matrix<T> moving_centroids(centroids, _M_k, _M_dim);
+        detail::simd_matrix<T> batch(B, _M_dim);
+        detail::centroid_partition_search<T> partition_search(_M_k, _M_dim);
 
         // One update per batch, with size / B batches in every epoch.
         for (auto epoch = 0ul, t = 0ul; epoch < _M_options.n_epochs; ++epoch) {
-            // A fresh shuffle of the batches in every epoch.
-            detail::random_shuffle shuffle(size / B, _M_options.seed + epoch);
+            // A fresh shuffle of the points in every epoch, and the batches are its consecutive
+            // pieces, which are gathered into the contiguous matrix.
+            detail::random_shuffle shuffle(size, _M_options.seed + epoch);
 
             for (auto i = 0ul; i < size / B; ++i, ++t) {
-                const auto batch = inputs.narrow(shuffle() * B, B);
+                for (auto row = 0ul; row < B; ++row) {
+                    batch[row] = inputs[shuffle()];
+                }
 
-                centroids = _M_sums;
-                centroids /= _M_counts;
+                moving_centroids = _M_sums;
+                moving_centroids /= _M_counts;
 
                 // The number of the points and the sum of the points of every cluster.
-                const auto [counts, sums] = nearest_search(batch, centroids);
+                partition_search.set_centroids(moving_centroids);
+                const auto [counts, sums] = partition_search(batch);
 
                 const T gamma = 1 - alpha(a0, t, M);
                 exponential_moving_average_update(counts, sums, gamma);
             }
         }
 
-        return *this;
+        // The loop writes the centroids before every batch, so write them after the last update.
+        moving_centroids = _M_sums;
+        moving_centroids /= _M_counts;
     }
 
 private:

@@ -27,7 +27,11 @@ make_random_number_generator()
 
 /// Creates a vector of random elements, uniformly distributed in [lo, hi).
 ///
-/// The element type must be specified explicitly: make_simd_vector<float>(n, -1, 1, rng).
+/// The element type must be specified explicitly:
+///
+/// ```c++
+/// auto v = make_simd_vector<float>(n, -1, 1, rng);
+/// ```
 ///
 /// \param n The number of elements.
 /// \param lo The lower bound of the elements.

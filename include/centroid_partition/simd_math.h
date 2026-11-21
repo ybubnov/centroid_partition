@@ -6,12 +6,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <execution>
 #include <memory>
 #include <ranges>
-#include <type_traits>
 
 
 namespace centroid_partition {
@@ -76,10 +76,27 @@ std::size_t
 simd_lanes();
 
 
-/// The type of the index of a cluster. It is as wide as the elements, since the lanes of the
-/// index vectors of simd_search_nearest have the same width as the lanes of the data.
+/// The unsigned integer type of the same size as the floating-point type T. It is the type of the
+/// index of a cluster, since the lanes of the index vectors of simd_search_nearest have the same
+/// width as the lanes of the data.
+///
+/// The types of 4 and 8 bytes are supported, and the trait is incomplete for any other size.
+template <typename T> struct integer_type;
+
 template <typename T>
-using index_t = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+requires std::floating_point<T> && (sizeof(T) == 4)
+struct integer_type<T> {
+    using type = std::uint32_t;
+};
+
+template <typename T>
+requires std::floating_point<T> && (sizeof(T) == 8)
+struct integer_type<T> {
+    using type = std::uint64_t;
+};
+
+template <typename T>
+using integer_type_t = typename integer_type<T>::type;
 
 
 /// Assigns every point to the nearest centroid.
@@ -100,7 +117,7 @@ simd_search_nearest(
     const T* bias,
     std::size_t k_padded,
     std::size_t dim,
-    index_t<T>* out
+    integer_type_t<T>* out
 );
 
 
