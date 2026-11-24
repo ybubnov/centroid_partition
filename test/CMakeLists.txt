@@ -1,4 +1,4 @@
-include_directories(${PROJECT_SOURCE_DIR}/include)
+include_directories(${PROJECT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR})
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_WARN_DEPRECATED OFF)
@@ -9,6 +9,7 @@ find_package(Catch2 3 REQUIRED)
 set(project_TEST_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/test_simd_math.cc
     ${CMAKE_CURRENT_SOURCE_DIR}/test_random.cc
+    ${CMAKE_CURRENT_SOURCE_DIR}/test_centroid_partition.cc
 )
 
 
