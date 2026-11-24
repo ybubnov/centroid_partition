@@ -6,7 +6,6 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
-#include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
@@ -24,6 +23,8 @@ TEMPLATE_TEST_CASE(
     "centroid_nearest_search find the nearest centroid", "[centroid_partition]", float, double
 )
 {
+    using IndexType = detail::integer_type_t<TestType>;
+
     const auto k = GENERATE(as<std::size_t>{}, 1, 3, 5, 16, 33);
     const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16);
     // The number of points can be zero, and it is not a multiple of the block size.
@@ -35,7 +36,7 @@ TEMPLATE_TEST_CASE(
 
     centroid_nearest_search<TestType> nearest_search(k, dim, c.data());
 
-    std::vector<detail::integer_type_t<TestType>> out(n);
+    detail::simd_vector<IndexType> out(n);
     nearest_search(points.data(), points.data() + n * dim, out.data());
 
     for (std::size_t i = 0; i < n; ++i) {
@@ -66,6 +67,8 @@ TEMPLATE_TEST_CASE(
     double
 )
 {
+    using IndexType = detail::integer_type_t<TestType>;
+
     const auto k = GENERATE(as<std::size_t>{}, 1, 3, 8);
     const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16);
     const auto n = GENERATE(as<std::size_t>{}, 1, 7, 100);
@@ -84,7 +87,7 @@ TEMPLATE_TEST_CASE(
 
     // The reference is accumulated from the indices of the same assignment.
     centroid_nearest_search<TestType> nearest_search(k, dim, c.data());
-    std::vector<detail::integer_type_t<TestType>> idx(n);
+    detail::simd_vector<IndexType> idx(n);
     nearest_search(points.data(), points.data() + n * dim, idx.data());
 
     detail::simd_vector<TestType> counts(k);
