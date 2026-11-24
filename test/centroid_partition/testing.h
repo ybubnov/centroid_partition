@@ -25,7 +25,7 @@ make_random_number_generator()
 }
 
 
-/// Creates a vector of random elements, uniformly distributed in [lo, hi).
+/// Creates a vector of random elements, uniformly distributed in [a, b).
 ///
 /// The element type must be specified explicitly:
 ///
@@ -34,14 +34,14 @@ make_random_number_generator()
 /// ```
 ///
 /// \param n The number of elements.
-/// \param lo The lower bound of the elements.
-/// \param hi The upper bound of the elements.
+/// \param a The lower bound of the elements.
+/// \param b The upper bound of the elements.
 /// \param rng The random number generator.
 template <typename T>
 centroid_partition::detail::simd_vector<T>
-make_simd_vector(std::size_t n, T lo, T hi, rng_type& rng)
+make_simd_vector(std::size_t n, T a, T b, rng_type& rng)
 {
-    std::uniform_real_distribution<T> dist(lo, hi);
+    std::uniform_real_distribution<T> dist(a, b);
 
     centroid_partition::detail::simd_vector<T> v(n);
     for (std::size_t i = 0; i < n; ++i) {
@@ -51,18 +51,37 @@ make_simd_vector(std::size_t n, T lo, T hi, rng_type& rng)
 }
 
 
-/// Creates a matrix of random elements, uniformly distributed in [lo, hi).
+/// Creates a vector of random elements, uniformly distributed in [a, b), with the random engine
+/// of its own, which is created by \ref make_random_number_generator.
+///
+/// It is for the tests, which create a single vector. Every call starts the engine from the same
+/// seed, so the vectors of two calls with the same size and bounds are equal, and the tests, which
+/// need several different vectors, take a shared engine instead.
+///
+/// \param n The number of elements.
+/// \param a The lower bound of the elements.
+/// \param b The upper bound of the elements.
+template <typename T>
+centroid_partition::detail::simd_vector<T>
+make_simd_vector(std::size_t n, T a, T b)
+{
+    auto rng = make_random_number_generator();
+    return make_simd_vector<T>(n, a, b, rng);
+}
+
+
+/// Creates a matrix of random elements, uniformly distributed in [a, b).
 ///
 /// \param rows The number of rows.
 /// \param cols The number of columns.
-/// \param lo The lower bound of the elements.
-/// \param hi The upper bound of the elements.
+/// \param a The lower bound of the elements.
+/// \param b The upper bound of the elements.
 /// \param rng The random number generator.
 template <typename T>
 centroid_partition::detail::simd_matrix<T>
-make_simd_matrix(std::size_t rows, std::size_t cols, T lo, T hi, rng_type& rng)
+make_simd_matrix(std::size_t rows, std::size_t cols, T a, T b, rng_type& rng)
 {
-    std::uniform_real_distribution<T> dist(lo, hi);
+    std::uniform_real_distribution<T> dist(a, b);
 
     centroid_partition::detail::simd_matrix<T> m(rows, cols);
     for (std::size_t i = 0; i < rows; ++i) {
@@ -71,6 +90,26 @@ make_simd_matrix(std::size_t rows, std::size_t cols, T lo, T hi, rng_type& rng)
         }
     }
     return m;
+}
+
+
+/// Creates a matrix of random elements, uniformly distributed in [a, b), with the random engine
+/// of its own, which is created by \ref make_random_number_generator.
+///
+/// It is for the tests, which create a single matrix. Every call starts the engine from the same
+/// seed, so the matrices of two calls with the same shape and bounds are equal, and the tests,
+/// which need several different matrices, take a shared engine instead.
+///
+/// \param rows The number of rows.
+/// \param cols The number of columns.
+/// \param a The lower bound of the elements.
+/// \param b The upper bound of the elements.
+template <typename T>
+centroid_partition::detail::simd_matrix<T>
+make_simd_matrix(std::size_t rows, std::size_t cols, T a, T b)
+{
+    auto rng = make_random_number_generator();
+    return make_simd_matrix<T>(rows, cols, a, b, rng);
 }
 
 

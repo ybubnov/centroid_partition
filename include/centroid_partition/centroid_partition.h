@@ -67,7 +67,7 @@ template <std::floating_point T> struct default_scaling_policy {
             batch /= large_dataset_divisor;
         }
 
-        const auto b = std::max(1ul, static_cast<std::size_t>(std::round(batch)));
+        const auto b = std::max(1uz, static_cast<std::size_t>(std::round(batch)));
         const auto lower = std::bit_floor(b);
         const auto upper = lower << 1;
 
@@ -237,12 +237,7 @@ public:
         assert(indices.size() == points.size0());
 
         simd_search_nearest(
-            points.data(),
-            points.size0(),
-            _M_centroids.data(),
-            _M_bias.data(),
-            _M_k_padded,
-            _M_dim,
+            points.data(), points.size0(), _M_centroids.data(), _M_bias.data(), _M_k_padded, _M_dim,
             indices.data()
         );
     }
@@ -446,9 +441,9 @@ public:
         points.for_each_block(
             BlockSize,
             [&](std::size_t start, const detail::simd_matrix<T>& block) {
-                detail::simd_vector<index_type> block_indices(indices + start, block.size0());
-                _M_ranking(block, block_indices);
-            }
+            detail::simd_vector<index_type> block_indices(indices + start, block.size0());
+            _M_ranking(block, block_indices);
+        }
         );
     }
 };
@@ -551,10 +546,7 @@ public:
     /// \param centroids The k x dim centroids, to which the indices refer.
     void
     operator()(
-        const value_type* first,
-        const value_type* last,
-        index_type* indices,
-        value_type* centroids
+        const value_type* first, const value_type* last, index_type* indices, value_type* centroids
     )
     {
         (*this)(first, last, centroids);
@@ -594,7 +586,7 @@ public:
 
         // Random initialization of the centroids from the input data.
         detail::random_choose centroid_selection(size, _M_k, _M_options.seed);
-        for (auto k = 0ul; k < _M_k; ++k) {
+        for (auto k = 0uz; k < _M_k; ++k) {
             _M_sums[k] *= inputs[centroid_selection()];
         }
 
@@ -603,13 +595,13 @@ public:
         detail::centroid_partition_search<T> partition_search(_M_k, _M_dim);
 
         // One update per batch, with size / B batches in every epoch.
-        for (auto epoch = 0ul, t = 0ul; epoch < _M_options.n_epochs; ++epoch) {
+        for (auto epoch = 0uz, t = 0uz; epoch < _M_options.n_epochs; ++epoch) {
             // A fresh shuffle of the points in every epoch, and the batches are its consecutive
             // pieces, which are gathered into the contiguous matrix.
             detail::random_shuffle shuffle(size, _M_options.seed + epoch);
 
-            for (auto i = 0ul; i < size / B; ++i, ++t) {
-                for (auto row = 0ul; row < B; ++row) {
+            for (auto i = 0uz; i < size / B; ++i, ++t) {
+                for (auto row = 0uz; row < B; ++row) {
                     batch[row] = inputs[shuffle()];
                 }
 

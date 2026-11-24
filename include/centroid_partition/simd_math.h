@@ -83,20 +83,17 @@ simd_lanes();
 /// The types of 4 and 8 bytes are supported, and the trait is incomplete for any other size.
 template <typename T> struct integer_type;
 
-template <typename T>
-requires std::floating_point<T> && (sizeof(T) == 4)
+template <typename T> requires std::floating_point<T> && (sizeof(T) == 4)
 struct integer_type<T> {
     using type = std::uint32_t;
 };
 
-template <typename T>
-requires std::floating_point<T> && (sizeof(T) == 8)
+template <typename T> requires std::floating_point<T> && (sizeof(T) == 8)
 struct integer_type<T> {
     using type = std::uint64_t;
 };
 
-template <typename T>
-using integer_type_t = typename integer_type<T>::type;
+template <typename T> using integer_type_t = typename integer_type<T>::type;
 
 
 /// Assigns every point to the nearest centroid.
@@ -438,7 +435,7 @@ template <typename T> struct simd_matrix {
         assert(block_size > 0);
 
         const std::size_t blocks = (_M_size0 + block_size - 1) / block_size;
-        const auto indices = std::views::iota(0ul, blocks);
+        const auto indices = std::views::iota(0uz, blocks);
 
         std::for_each(std::execution::par, indices.begin(), indices.end(), [&](std::size_t b) {
             const std::size_t start = b * block_size;
@@ -451,7 +448,7 @@ private:
     void
     for_each(UnaryFunc func) const
     {
-        const auto indices = std::views::iota(0ul, _M_size0);
+        const auto indices = std::views::iota(0uz, _M_size0);
         std::for_each(std::execution::par, indices.begin(), indices.end(), [&](std::size_t i) {
             const auto row = at(i);
             func(i, row);

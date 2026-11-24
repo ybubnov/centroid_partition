@@ -17,9 +17,9 @@ using namespace centroid_partition;
 
 TEST_CASE("random_choose picks distinct ascending integers", "[random_choose]")
 {
-    const auto n = static_cast<std::size_t>(GENERATE(1, 3, 16, 107));
+    const auto n = GENERATE(as<std::size_t>{}, 1, 3, 16, 107);
     const auto k = GENERATE_COPY(as<std::size_t>{}, 0, 1, n / 2, n);
-    const auto seed = static_cast<std::uint64_t>(GENERATE(1, 42));
+    const auto seed = GENERATE(as<std::uint64_t>{}, 1, 42);
 
     detail::random_choose chosen(n, k, seed);
     detail::random_choose same(n, k, seed);
@@ -42,8 +42,8 @@ TEST_CASE("random_choose picks distinct ascending integers", "[random_choose]")
 
 TEST_CASE("random_shuffle is a permutation", "[random_shuffle]")
 {
-    const auto n = static_cast<std::size_t>(GENERATE(1, 2, 3, 16, 107, 1000));
-    const auto seed = static_cast<std::uint64_t>(GENERATE(1, 42));
+    const auto n = GENERATE(as<std::size_t>{}, 1, 2, 3, 16, 107, 1000);
+    const auto seed = GENERATE(as<std::uint64_t>{}, 1, 42);
 
     detail::random_shuffle shuffle(n, seed);
     detail::random_shuffle same(n, seed);
