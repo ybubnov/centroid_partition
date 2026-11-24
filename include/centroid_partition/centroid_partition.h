@@ -14,7 +14,9 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <random>
 #include <thread>
+#include <vector>
 
 #include <centroid_partition/random.h>
 #include <centroid_partition/simd_math.h>
@@ -452,7 +454,16 @@ public:
 template <typename T> struct centroid_partition_options {
     std::size_t seed = 1;
     std::size_t n_epochs = 100;
+
+    /// A cluster is dead, if its count is below this fraction of the mean count of the clusters.
     T revival_threshold = 0.1f;
+
+    /// The relative perturbation of the centroid of a donor, when a dead cluster is revived, it is
+    /// the machine epsilon of BF16 by default.
+    T revival_delta = T(0x1p-7);
+
+    /// The number of the batches between the revivals of the dead clusters, zero disables them.
+    std::size_t revival_period = 5;
 };
 
 
@@ -482,12 +493,19 @@ template <typename T> struct centroid_partition_options {
 ///         problem.
 template <std::floating_point T, typename ScalingPolicy = default_scaling_policy<T>>
 class centroid_partition {
+    // The tests reach the private members of the class through the accessor.
+    friend struct centroid_partition_accessor;
+
 private:
     centroid_partition_options<T> _M_options;
     detail::simd_matrix<T> _M_sums;
     detail::simd_vector<T> _M_counts;
     std::size_t _M_k;
     std::size_t _M_dim;
+
+    // The factors of the sums of the children of a donor, see \ref revive_dead_clusters.
+    detail::simd_vector<T> _M_perturb_left;
+    detail::simd_vector<T> _M_perturb_right;
 
 public:
     using value_type = T;
@@ -505,8 +523,19 @@ public:
       _M_sums(k, dim),
       _M_counts(k),
       _M_k(k),
-      _M_dim(dim)
-    {}
+      _M_dim(dim),
+      _M_perturb_left(dim),
+      _M_perturb_right(dim)
+    {
+        // The perturbation alternates along the dimensions, and the factors are halved, since a
+        // child has the half of the sum of the donor.
+        const T delta = _M_options.revival_delta;
+        for (std::size_t d = 0; d < dim; ++d) {
+            const T sign = (d % 2 == 0) ? T(1) : T(-1);
+            _M_perturb_left[d] = (1 + sign * delta) / 2;
+            _M_perturb_right[d] = (1 - sign * delta) / 2;
+        }
+    }
 
     const centroid_partition_options<T>&
     options() const noexcept
@@ -561,7 +590,8 @@ public:
     /// the seed of the options. The points are split into the batches of the size, which is
     /// derived by the scaling policy from the size of the problem. The batches of a fresh shuffle
     /// of the points update the exponential moving average of the centroids, and the number of the
-    /// epochs is set by the options. Every call trains from scratch.
+    /// epochs is set by the options. The clusters, which stop receiving the points, are revived
+    /// every few batches, see \ref centroid_partition_options. Every call trains from scratch.
     ///
     /// \param first The first point of the n x dim points, where n is not less than the
     ///        number of clusters.
@@ -593,6 +623,7 @@ public:
         detail::simd_matrix<T> moving_centroids(centroids, _M_k, _M_dim);
         detail::simd_matrix<T> batch(B, _M_dim);
         detail::centroid_partition_search<T> partition_search(_M_k, _M_dim);
+        std::mt19937_64 revival_rng(_M_options.seed);
 
         // One update per batch, with size / B batches in every epoch.
         for (auto epoch = 0uz, t = 0uz; epoch < _M_options.n_epochs; ++epoch) {
@@ -614,6 +645,11 @@ public:
 
                 const T gamma = 1 - alpha(a0, t, M);
                 exponential_moving_average_update(counts, sums, gamma);
+
+                // The batches are counted from one, so there is no revival after the first batch.
+                if (_M_options.revival_period > 0 && (t + 1) % _M_options.revival_period == 0) {
+                    revive_dead_clusters(revival_rng);
+                }
             }
         }
 
@@ -686,6 +722,64 @@ private:
 
         _M_sums *= gamma;
         _M_sums.add_(sums, beta);
+    }
+
+    /// Rebuilds the dead clusters by splitting the donor clusters.
+    ///
+    /// A cluster is dead, if its count is below the revival threshold of the options times the mean
+    /// count. A donor is drawn for every dead cluster without replacement, with the probability
+    /// proportional to its count, and only the live clusters can be donors. The centroid c of the
+    /// donor is perturbed in two opposite ways,
+    ///
+    /// \f[ c_{dead} = c \odot [1 + \delta, 1 - \delta, \dots], \quad
+    ///      c_{donor} = c \odot [1 - \delta, 1 + \delta, \dots] \f]
+    ///
+    /// where \f$ \delta \f$ is the revival delta of the options. Both children get the half of the
+    /// count of the donor, and their sums are written back as the centroid times the count. Every
+    /// donor is used once, so there are no more revivals than the live clusters.
+    ///
+    /// \param rng The random number generator, which draws the donors.
+    void
+    revive_dead_clusters(std::mt19937_64& rng)
+    {
+        T total = 0;
+        for (std::size_t j = 0; j < _M_k; ++j) {
+            total += _M_counts[j];
+        }
+
+        const T limit = _M_options.revival_threshold * total / static_cast<T>(_M_k);
+
+        // Only the live clusters can be donors, so the weights of the dead ones are zero.
+        std::vector<std::size_t> dead;
+        std::vector<T> weights(_M_k, T(0));
+        for (auto j = 0uz; j < _M_k; ++j) {
+            if (_M_counts[j] < limit) {
+                dead.push_back(j);
+            } else {
+                weights[j] = _M_counts[j];
+            }
+        }
+
+        // Every donor is used once, so there are as many revivals as the donors.
+        const auto revived = std::min(dead.size(), _M_k - dead.size());
+
+        for (auto i = 0uz; i < revived; ++i) {
+            std::discrete_distribution<std::size_t> donor_select(weights.begin(), weights.end());
+            const auto donor = donor_select(rng);
+            weights[donor] = 0;
+
+            const auto j = dead[i];
+
+            // The sum of a child is its centroid times its count, c * N / 2, and since c = S / N,
+            // it is the half of the sum of the donor, perturbed in the opposite ways.
+            const T half = _M_counts[donor] / 2;
+            _M_sums[j] = _M_sums[donor];
+            _M_sums[j] *= _M_perturb_left;
+            _M_sums[donor] *= _M_perturb_right;
+
+            _M_counts[j] = half;
+            _M_counts[donor] = half;
+        }
     }
 };
 
