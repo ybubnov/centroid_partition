@@ -98,8 +98,8 @@ template <std::floating_point T> struct default_scaling_policy {
         return std::min(alpha, 1 - std::numeric_limits<T>::epsilon());
     }
 
-    /// Total number of updates of the schedule, M = epochs * floor(n / B): one update per batch,
-    /// with floor(n / B) batches in every epoch.
+    /// Total number of updates of the schedule, M = epochs * ceil(n / B): one update per batch,
+    /// with ceil(n / B) batches in every epoch.
     ///
     /// \param batch the batch size, as returned by \ref batch_size.
     /// \param n the number of points in the dataset.
@@ -109,7 +109,7 @@ template <std::floating_point T> struct default_scaling_policy {
     static std::size_t
     updates(std::size_t batch, std::size_t n, std::size_t epochs)
     {
-        return epochs * (n / batch);
+        return epochs * ((n + batch - 1) / batch);
     }
 
     /// Step size of the t-th step update: the cosine decay of the peak step size from alpha0
@@ -546,11 +546,6 @@ public:
 
     /// Trains the centroids on the points, and finds the nearest centroid of every point.
     ///
-    /// Every call trains from scratch: the centroids are initialized with randomly chosen points,
-    /// the random choice is seeded with the seed of the options, and they are updated by the
-    /// batches of the points. The indices refer to the centroids, which the training has produced,
-    /// so a point can be assigned to a different cluster than it was during the training.
-    ///
     /// \param first The first point of the n x dim points, where n is not less than the
     ///        number of clusters.
     /// \param last The point after the last one, so that last - first is a multiple of dim.
@@ -566,8 +561,7 @@ public:
         nearest_search(first, last, indices);
     }
 
-    /// Trains the centroids on the points, and finds the nearest centroid of every point. It is
-    /// the combination of the other two overloads, with the same training.
+    /// Trains the centroids on the points, and finds the nearest centroid of every point.
     ///
     /// \param first The first point of the n x dim points, where n is not less than the
     ///        number of clusters.
@@ -587,12 +581,13 @@ public:
 
     /// Trains the centroids on the points.
     ///
-    /// The centroids are initialized with randomly chosen points, the random choice is seeded with
-    /// the seed of the options. The points are split into the batches of the size, which is
-    /// derived by the scaling policy from the size of the problem. The batches of a fresh shuffle
-    /// of the points update the exponential moving average of the centroids, and the number of the
-    /// epochs is set by the options. The clusters, which stop receiving the points, are revived
-    /// every few batches, see \ref centroid_partition_options. Every call trains from scratch.
+    /// The centroids are initialized with randomly chosen points. The points are split into the
+    /// batches defined by the scaling policy. The batches of a fresh shuffle of the points update
+    /// the exponential moving average of the centroids.
+    ///
+    /// The clusters, which stop receiving the points, are revived every few batches. The centroids
+    /// are finally replaced by the means of the points, which were assigned to them in the last
+    /// epoch, and the centroids of the clusters without such points are left as they are.
     ///
     /// \param first The first point of the n x dim points, where n is not less than the
     ///        number of clusters.
@@ -626,15 +621,26 @@ public:
         detail::centroid_partition_search<T> partition_search(_M_k, _M_dim);
         std::mt19937_64 revival_rng(_M_options.seed);
 
-        // One update per batch, with size / B batches in every epoch.
+        // The number and the sum of the points of every cluster in the last epoch, from which the
+        // final centroids are computed.
+        detail::simd_vector<T> last_counts(_M_k);
+        detail::simd_matrix<T> last_sums(_M_k, _M_dim);
+        last_sums = T(0);
+
+        // One update per batch, with ceil(size / B) batches in every epoch.
         for (auto epoch = 0uz, t = 0uz; epoch < _M_options.n_epochs; ++epoch) {
+            const bool last_epoch = epoch + 1 == _M_options.n_epochs;
+
             // A fresh shuffle of the points in every epoch, and the batches are its consecutive
             // pieces, which are gathered into the contiguous matrix.
             detail::random_shuffle shuffle(size, _M_options.seed + epoch);
 
-            for (auto i = 0uz; i < size / B; ++i, ++t) {
-                for (auto row = 0uz; row < B; ++row) {
-                    batch[row] = inputs[shuffle()];
+            for (auto start = 0uz; start < size; start += B, ++t) {
+                // The view is cut to the rows of the buffer, so the last batch of an epoch is
+                // shorter, when B does not divide the number of points.
+                auto points = batch.narrow(0, size - start);
+                for (auto row = 0uz; row < points.size0(); ++row) {
+                    points[row] = inputs[shuffle()];
                 }
 
                 moving_centroids = _M_sums;
@@ -642,7 +648,14 @@ public:
 
                 // The number of the points and the sum of the points of every cluster.
                 partition_search.set_centroids(moving_centroids);
-                const auto [counts, sums] = partition_search(batch);
+                const auto [counts, sums] = partition_search(points);
+
+                // The counts and the sums are the views of the buffers of the search, so they are
+                // added before the next call.
+                if (last_epoch) {
+                    last_counts += counts;
+                    last_sums += sums;
+                }
 
                 const T gamma = 1 - alpha(a0, t, M);
                 exponential_moving_average_update(counts, sums, gamma);
@@ -657,6 +670,15 @@ public:
         // The loop writes the centroids before every batch, so write them after the last update.
         moving_centroids = _M_sums;
         moving_centroids /= _M_counts;
+
+        // The centroid of a cluster is the mean of the points, which were assigned to it in the
+        // last epoch. The cluster without such points keeps its centroid of the moving average.
+        for (auto j = 0uz; j < _M_k; ++j) {
+            if (last_counts[j] > 0) {
+                moving_centroids[j] = last_sums[j];
+                moving_centroids[j] /= last_counts[j];
+            }
+        }
     }
 
 private:

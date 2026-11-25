@@ -141,6 +141,22 @@ TEMPLATE_TEST_CASE("simd_vector in-place scalar multiply", "[simd_vector]", floa
 }
 
 
+TEMPLATE_TEST_CASE("simd_vector in-place scalar divide", "[simd_vector]", float, double)
+{
+    const auto n = GENERATE(as<std::size_t>{}, 1, 3, 16, 107);
+    const auto d = GENERATE(take(1, random<TestType>(1, 10)));
+
+    auto v = make_simd_vector<TestType>(n, -100, 100);
+    const auto v_before = copy_simd_vector(v);
+
+    v /= d;
+
+    for (std::size_t i = 0; i < n; ++i) {
+        REQUIRE(v[i] == v_before[i] / d);
+    }
+}
+
+
 TEMPLATE_TEST_CASE("simd_matrix dot product", "[simd_matrix]", float, double)
 {
     const auto rows = GENERATE(as<std::size_t>{}, 1, 3, 16);

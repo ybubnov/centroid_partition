@@ -192,6 +192,14 @@ template <typename T> struct simd_vector {
         return *this;
     }
 
+    /// Divides every element of the vector by the scalar, in place.
+    simd_vector&
+    operator/=(const T& value)
+    {
+        simd_div(data(), value, data(), _M_size);
+        return *this;
+    }
+
     simd_vector&
     operator*=(const simd_vector& v)
     {
