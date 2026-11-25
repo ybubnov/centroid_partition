@@ -475,10 +475,11 @@ template <typename T> struct centroid_partition_options {
 /// of the nearest centroids of the points, or both:
 ///
 /// ```c++
-/// centroid_partition::centroid_partition<float> clustering(5, 128);
+/// using CentroidPartition = centroid_partition::centroid_partition<float>;
+/// CentroidPartition clustering(5, 128);
 ///
-/// std::vector<float> centroids(5 * 128);
-/// std::vector<centroid_partition::centroid_partition<float>::index_type> indices(n);
+/// std::vector<CentroidPartition::value_type> centroids(5 * 128);
+/// std::vector<CentroidPartition::index_type> indices(n);
 ///
 /// clustering(points, points + n * 128, centroids.data());
 /// clustering(points, points + n * 128, indices.data());

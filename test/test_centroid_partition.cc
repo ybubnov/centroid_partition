@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_template_test_macros.hpp>
@@ -14,6 +16,52 @@
 
 #include <centroid_partition/centroid_partition.h>
 #include <centroid_partition/testing.h>
+
+
+namespace centroid_partition {
+
+/// Gives the tests access to the private members of centroid_partition.
+struct centroid_partition_accessor {
+    template <typename Clustering>
+    static auto&
+    sums(Clustering& clustering)
+    {
+        return clustering._M_sums;
+    }
+
+    template <typename Clustering>
+    static auto&
+    counts(Clustering& clustering)
+    {
+        return clustering._M_counts;
+    }
+
+    /// Sets the counts of the clusters, and the sums, which are the centroids times the counts.
+    template <typename Clustering, typename T>
+    static void
+    set_clusters(
+        Clustering& clustering,
+        const detail::simd_vector<T>& counts,
+        const detail::simd_matrix<T>& centroids
+    )
+    {
+        for (std::size_t j = 0; j < counts.size(); ++j) {
+            clustering._M_counts[j] = counts[j];
+            for (std::size_t t = 0; t < centroids.size1(); ++t) {
+                clustering._M_sums[j, t] = centroids[j, t] * counts[j];
+            }
+        }
+    }
+
+    template <typename Clustering, typename... Args>
+    static void
+    revive_dead_clusters(Clustering& clustering, Args&&... args)
+    {
+        clustering.revive_dead_clusters(std::forward<Args>(args)...);
+    }
+};
+
+} // namespace centroid_partition
 
 
 using namespace centroid_partition;
@@ -174,7 +222,6 @@ TEMPLATE_TEST_CASE(
     const std::size_t dim = 5;
     const std::size_t k = 4;
 
-    // The points are positive, so the default tolerance of the comparison is enough.
     const auto points = make_simd_matrix<TestType>(n, dim, 1, 2);
 
     centroid_partition_options<TestType> options;
@@ -196,4 +243,196 @@ TEMPLATE_TEST_CASE(
         }
         REQUIRE(found);
     }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition revives a dead cluster by splitting a donor",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    const auto k = GENERATE(as<std::size_t>{}, 3, 8, 33);
+    const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16);
+    const auto dead = GENERATE(as<std::size_t>{}, 0, 1, 2);
+    const auto delta = GENERATE(as<TestType>{}, 0.001, 0.05);
+    auto rng = make_random_number_generator();
+
+    auto centroids = make_simd_matrix<TestType>(k, dim, 1, 10, rng);
+    auto counts = make_simd_vector<TestType>(k, 10, 20, rng);
+
+    counts[dead] = static_cast<TestType>(0.5);
+
+    centroid_partition_options<TestType> options;
+    options.revival_delta = delta;
+
+    ::centroid_partition::centroid_partition<TestType> clustering(k, dim, options);
+    centroid_partition_accessor::set_clusters(clustering, counts, centroids);
+    centroid_partition_accessor::revive_dead_clusters(clustering, rng);
+
+    const auto& new_counts = centroid_partition_accessor::counts(clustering);
+    const auto& new_sums = centroid_partition_accessor::sums(clustering);
+
+    // The donor is the only live cluster, which has changed.
+    std::size_t donor = k;
+    for (std::size_t j = 0; j < k; ++j) {
+        if (j != dead && new_counts[j] != counts[j]) {
+            REQUIRE(donor == k);
+            donor = j;
+        }
+    }
+    REQUIRE(donor < k);
+
+    // Both children get the half of the count of the donor.
+    REQUIRE(new_counts[donor] == counts[donor] / 2);
+    REQUIRE(new_counts[dead] == counts[donor] / 2);
+
+    // The centroids of the children are the centroid of the donor, perturbed in the opposite ways.
+    for (std::size_t t = 0; t < dim; ++t) {
+        const auto sign = static_cast<TestType>(t % 2 == 0 ? 1 : -1);
+        const auto expected_dead = centroids[donor, t] * (1 + sign * delta);
+        const auto expected_donor = centroids[donor, t] * (1 - sign * delta);
+
+        REQUIRE(new_sums[dead, t] / new_counts[dead] == Catch::Approx(expected_dead));
+        REQUIRE(new_sums[donor, t] / new_counts[donor] == Catch::Approx(expected_donor));
+    }
+
+    // The other clusters are left as they were.
+    for (std::size_t j = 0; j < k; ++j) {
+        if (j == dead || j == donor) {
+            continue;
+        }
+        REQUIRE(new_counts[j] == counts[j]);
+        for (std::size_t t = 0; t < dim; ++t) {
+            REQUIRE(new_sums[j, t] == centroids[j, t] * counts[j]);
+        }
+    }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition does not revive the live clusters", "[centroid_partition]", float, double
+)
+{
+    const std::size_t dim = 4;
+    const auto k = GENERATE(as<std::size_t>{}, 1, 3, 33);
+    auto rng = make_random_number_generator();
+
+    const auto centroids = make_simd_matrix<TestType>(k, dim, 1, 10, rng);
+    const auto counts = make_simd_vector<TestType>(k, 10, 20, rng);
+
+    ::centroid_partition::centroid_partition<TestType> clustering(k, dim);
+    centroid_partition_accessor::set_clusters(clustering, counts, centroids);
+    centroid_partition_accessor::revive_dead_clusters(clustering, rng);
+
+    const auto& new_counts = centroid_partition_accessor::counts(clustering);
+    const auto& new_sums = centroid_partition_accessor::sums(clustering);
+
+    for (std::size_t j = 0; j < k; ++j) {
+        REQUIRE(new_counts[j] == counts[j]);
+        for (std::size_t t = 0; t < dim; ++t) {
+            REQUIRE(new_sums[j, t] == centroids[j, t] * counts[j]);
+        }
+    }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition revives as many clusters as there are donors",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    const auto k = GENERATE(as<std::size_t>{}, 2, 3, 10, 33, 100);
+    const auto live_percent = GENERATE(as<std::size_t>{}, 1, 10, 50, 90, 99);
+    const std::size_t dim = 3;
+    auto rng = make_random_number_generator();
+
+    // The share of the live clusters is rounded, and there is at least one live and one dead.
+    const auto live = std::clamp<std::size_t>(k * live_percent / 100, 1, k - 1);
+
+    // The counts of a live cluster, and of a donor and of the cluster revived by it after a split.
+    const TestType live_count = 100;
+    const TestType half_count = live_count / 2;
+
+    // The first clusters are live and the others are empty.
+    const auto centroids = make_simd_matrix<TestType>(k, dim, 1, 10, rng);
+    detail::simd_vector<TestType> counts(k);
+
+    counts = 0;
+    std::fill(counts.data(), counts.data() + live, live_count);
+
+    ::centroid_partition::centroid_partition<TestType> clustering(k, dim);
+    centroid_partition_accessor::set_clusters(clustering, counts, centroids);
+    centroid_partition_accessor::revive_dead_clusters(clustering, rng);
+
+    // A donor is used once, so the number of the revivals is limited by the live clusters.
+    const auto revived = std::min(k - live, live);
+
+    const auto& new_counts = centroid_partition_accessor::counts(clustering);
+
+    // The live clusters had the live count, and the dead ones had zero. The count of a donor is
+    // halved, and a revived cluster gets the same half, so a cluster is in one of the states:
+    //
+    //   - live, the live count: it was not used as a donor, and it is untouched;
+    //   - live, the half count: it was split, so it is a donor;
+    //   - dead, the half count: it was revived by a donor;
+    //   - dead, zero: it was not revived, since there were no donors left.
+    //
+    // Any other count, such as a quarter of a donor that is halved twice, is a failure.
+    std::size_t split_donors = 0;
+    std::size_t revived_clusters = 0;
+    std::size_t empty_clusters = 0;
+    for (std::size_t j = 0; j < k; ++j) {
+        if (j < live) {
+            REQUIRE((new_counts[j] == live_count || new_counts[j] == half_count));
+            split_donors += new_counts[j] == half_count;
+        } else {
+            REQUIRE((new_counts[j] == 0 || new_counts[j] == half_count));
+            revived_clusters += new_counts[j] == half_count;
+            empty_clusters += new_counts[j] == 0;
+        }
+    }
+
+    // Every donor is split once, and every revived cluster has a donor of its own.
+    REQUIRE(revived_clusters == revived);
+    REQUIRE(split_donors == revived);
+    REQUIRE(empty_clusters == k - live - revived);
+}
+
+
+TEST_CASE(
+    "centroid_partition draws the donors proportionally to the counts", "[centroid_partition]"
+)
+{
+    const std::size_t k = 3;
+    const std::size_t dim = 2;
+    const std::size_t draws = 2000;
+    auto rng = make_random_number_generator();
+
+    const auto centroids = make_simd_matrix<float>(k, dim, 1, 10, rng);
+    detail::simd_vector<float> counts(3);
+    counts[0] = 90;
+    counts[1] = 10;
+    counts[2] = 0;
+
+    ::centroid_partition::centroid_partition<float> clustering(k, dim);
+
+    std::size_t num_divides = 0;
+    for (std::size_t i = 0; i < draws; ++i) {
+        centroid_partition_accessor::set_clusters(clustering, counts, centroids);
+
+        centroid_partition_accessor::revive_dead_clusters(clustering, rng);
+
+        // The donor has the half of its count, and the empty cluster has the same count.
+        const auto& new_counts = centroid_partition_accessor::counts(clustering);
+        num_divides += new_counts[0] == 45;
+    }
+
+    // The heavy cluster is the donor in 90% of the draws, the deviation of the share is 0.7%.
+    const auto share = static_cast<double>(num_divides) / static_cast<double>(draws);
+    REQUIRE(share > 0.85);
+    REQUIRE(share < 0.95);
 }
