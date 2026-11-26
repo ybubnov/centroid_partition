@@ -434,27 +434,29 @@ TEST_CASE(
 
 
 /// The scaling policy with the fixed batch size, so that a test knows the batches of the training.
-template <typename T, std::size_t Batch> struct fixed_batch_policy {
-    static std::size_t
-    batch_size(std::size_t, std::size_t n, std::size_t)
+template <typename T> struct fixed_batch_policy {
+    std::size_t batch;
+
+    std::size_t
+    batch_size(std::size_t, std::size_t n, std::size_t) const
     {
-        return std::min(Batch, n);
+        return std::min(batch, n);
     }
 
-    static T
-    alpha0(std::size_t, std::size_t, std::size_t, std::size_t)
+    T
+    alpha0(std::size_t, std::size_t, std::size_t, std::size_t) const
     {
         return T(0.5);
     }
 
-    static std::size_t
-    updates(std::size_t batch, std::size_t n, std::size_t epochs)
+    std::size_t
+    updates(std::size_t batch, std::size_t n, std::size_t epochs) const
     {
-        return default_scaling_policy<T>::updates(batch, n, epochs);
+        return default_scaling_policy<T>().updates(batch, n, epochs);
     }
 
-    static T
-    alpha(T alpha0, std::size_t, std::size_t)
+    T
+    alpha(T alpha0, std::size_t, std::size_t) const
     {
         return alpha0;
     }
@@ -465,13 +467,25 @@ TEST_CASE(
     "default_scaling_policy counts the shorter last batch of an epoch", "[centroid_partition]"
 )
 {
-    using policy = default_scaling_policy<float>;
+    const default_scaling_policy<float> policy;
 
-    REQUIRE(policy::updates(4, 8, 3) == 6);
-    REQUIRE(policy::updates(4, 10, 3) == 9);
-    REQUIRE(policy::updates(4, 11, 1) == 3);
-    REQUIRE(policy::updates(32, 32, 5) == 5);
-    REQUIRE(policy::updates(32, 33, 5) == 10);
+    REQUIRE(policy.updates(4, 8, 3) == 6);
+    REQUIRE(policy.updates(4, 10, 3) == 9);
+    REQUIRE(policy.updates(4, 11, 1) == 3);
+    REQUIRE(policy.updates(32, 32, 5) == 5);
+    REQUIRE(policy.updates(32, 33, 5) == 10);
+}
+
+
+TEST_CASE("default_scaling_policy coefficients can be overridden", "[centroid_partition]")
+{
+    default_scaling_policy<float> policy;
+
+    // The batch is 0.035 * 1000^0.88 = 15.3 points, which is rounded up to the power of two.
+    REQUIRE(policy.batch_size(1, 1000, 1) == 16);
+
+    policy.batch_c = 0.07f;
+    REQUIRE(policy.batch_size(1, 1000, 1) == 32);
 }
 
 
@@ -494,9 +508,9 @@ TEMPLATE_TEST_CASE(
 
     // There is a single cluster, so all the points are assigned to it, whichever way the centroid
     // moves. The batch of 4 points does not divide the points, and the last batch is shorter.
-    using ScalingPolicy = fixed_batch_policy<TestType, 4>;
+    using ScalingPolicy = fixed_batch_policy<TestType>;
     using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
-    Clustering clustering(k, dim, options);
+    Clustering clustering(k, dim, options, ScalingPolicy{4});
 
     detail::simd_matrix<TestType> centroids(k, dim);
     clustering(points.data(), points.data() + n * dim, centroids.data());
@@ -533,10 +547,10 @@ TEMPLATE_TEST_CASE(
 
     // The batch is the whole dataset and there is a single epoch, so every point is assigned to
     // the initial centroids, which are the points picked by the random choice.
-    using ScalingPolicy = fixed_batch_policy<TestType, 1000>;
+    using ScalingPolicy = fixed_batch_policy<TestType>;
     using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
 
-    Clustering clustering(k, dim, options);
+    Clustering clustering(k, dim, options, ScalingPolicy{1000});
 
     detail::simd_matrix<TestType> centroids(k, dim);
     clustering(points.data(), points.data() + n * dim, centroids.data());
@@ -596,10 +610,10 @@ TEMPLATE_TEST_CASE(
     centroid_partition_options<TestType> options;
     options.n_epochs = 1;
 
-    using ScalingPolicy = fixed_batch_policy<TestType, 1000>;
+    using ScalingPolicy = fixed_batch_policy<TestType>;
     using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
 
-    Clustering clustering(k, dim, options);
+    Clustering clustering(k, dim, options, ScalingPolicy{1000});
 
     detail::simd_matrix<TestType> centroids(k, dim);
     clustering(points.data(), points.data() + n * dim, centroids.data());

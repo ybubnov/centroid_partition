@@ -26,38 +26,46 @@ namespace centroid_partition {
 
 
 /// Scaling policy of the E-means, which derive the hyperparameters of the algorithm from the
-/// size of the problem. The coefficients were fitted on the DEEP dataset, and are not optimal
-/// for very low-dimensional and tiny datasets.
+/// size of the problem. The default coefficients were fitted on the DEEP dataset, and are not
+/// optimal for very low-dimensional and tiny datasets, so they can be overridden to fit another
+/// dataset:
+///
+/// ```c++
+/// centroid_partition::default_scaling_policy<float> policy;
+/// policy.batch_c = 0.02;
+///
+/// centroid_partition::centroid_partition<float> clustering(k, dim, policy);
+/// ```
 ///
 /// \tparam T data type of the elements (float, double, etc.).
 template <std::floating_point T> struct default_scaling_policy {
     // Batch law, "knee at 0.2%": B = c * k^(a_k) * n^(a_n) * T^(a_T).
-    static constexpr T batch_c = 0.035;
-    static constexpr T batch_k = 0.13;
-    static constexpr T batch_n = 0.88;
-    static constexpr T batch_t = 0.81;
+    T batch_c = 0.035;
+    T batch_k = 0.13;
+    T batch_n = 0.88;
+    T batch_t = 0.81;
 
     // For larger datasets, batch size is divided by 8.
-    static constexpr std::size_t large_dataset = 2'000'000;
-    static constexpr T large_dataset_divisor = 8;
+    std::size_t large_dataset = 2'000'000;
+    T large_dataset_divisor = 8;
 
     // Step law: a0 = c * k^(a_k) * B^(a_B) * n^(a_n) * T^(a_T).
-    static constexpr T step_c = 0.824;
-    static constexpr T step_k = -0.46;
-    static constexpr T step_b = 0.90;
-    static constexpr T step_n = -0.45;
-    static constexpr T step_t = -0.11;
+    T step_c = 0.824;
+    T step_k = -0.46;
+    T step_b = 0.90;
+    T step_n = -0.45;
+    T step_t = -0.11;
 
     // Fraction of the peak step size left at the end of the cosine decay schedule.
-    static constexpr T step_epsilon = 0.1;
+    T step_epsilon = 0.1;
 
     /// Batch size rounded to the nearest power of two and capped at the dataset size.
     ///
     /// \param k the number of clusters.
     /// \param n the number of points in the dataset.
     /// \param epochs the number of epochs.
-    static std::size_t
-    batch_size(std::size_t k, std::size_t n, std::size_t epochs)
+    std::size_t
+    batch_size(std::size_t k, std::size_t n, std::size_t epochs) const
     {
         // clang-format off
         T batch = batch_c
@@ -84,8 +92,8 @@ template <std::floating_point T> struct default_scaling_policy {
     /// \param epochs the number of epochs.
     ///
     /// \return the peak step size, in the range (0, 1-eps].
-    static T
-    alpha0(std::size_t k, std::size_t batch, std::size_t n, std::size_t epochs)
+    T
+    alpha0(std::size_t k, std::size_t batch, std::size_t n, std::size_t epochs) const
     {
         // clang-format off
         const T alpha = step_c
@@ -106,8 +114,8 @@ template <std::floating_point T> struct default_scaling_policy {
     /// \param epochs the number of epochs.
     ///
     /// \return the number of updates.
-    static std::size_t
-    updates(std::size_t batch, std::size_t n, std::size_t epochs)
+    std::size_t
+    updates(std::size_t batch, std::size_t n, std::size_t epochs) const
     {
         return epochs * ((n + batch - 1) / batch);
     }
@@ -124,8 +132,8 @@ template <std::floating_point T> struct default_scaling_policy {
     /// \param updates the total number of updates M, as returned by \ref updates.
     ///
     /// \return the step size of the update.
-    static T
-    alpha(T alpha0, std::size_t t, std::size_t updates)
+    T
+    alpha(T alpha0, std::size_t t, std::size_t updates) const
     {
         const T phase = std::numbers::pi_v<T> * static_cast<T>(t) / static_cast<T>(updates);
         const T cosine = (1 + std::cos(phase)) / 2;
@@ -523,17 +531,51 @@ private:
     detail::simd_vector<T> _M_perturb_left;
     detail::simd_vector<T> _M_perturb_right;
 
+    ScalingPolicy _M_policy;
+
 public:
     using value_type = T;
     using index_type = detail::integer_type_t<value_type>;
 
-    /// The \ref centroid_partition constructor.
+    /// The \ref centroid_partition constructor with the default options and scaling policy.
+    ///
+    /// \param k The number of clusters to form.
+    /// \param dim The dimensionality of a centroid.
+    centroid_partition(std::size_t k, std::size_t dim)
+    : centroid_partition(k, dim, centroid_partition_options<T>{}, ScalingPolicy{})
+    {}
+
+    /// The \ref centroid_partition constructor with the default scaling policy.
     ///
     /// \param k The number of clusters to form.
     /// \param dim The dimensionality of a centroid.
     /// \param options The training parameters of the algorithm.
+    centroid_partition(std::size_t k, std::size_t dim, const centroid_partition_options<T>& options)
+    : centroid_partition(k, dim, options, ScalingPolicy{})
+    {}
+
+    /// The \ref centroid_partition constructor with the default options.
+    ///
+    /// \param k The number of clusters to form.
+    /// \param dim The dimensionality of a centroid.
+    /// \param policy The scaling policy, which derives the batch size and the step of the moving
+    ///        average from the size of the problem.
+    centroid_partition(std::size_t k, std::size_t dim, const ScalingPolicy& policy)
+    : centroid_partition(k, dim, centroid_partition_options<T>{}, policy)
+    {}
+
+    /// The \ref centroid_partition constructor with the custom options and scaling policy.
+    ///
+    /// \param k The number of clusters to form.
+    /// \param dim The dimensionality of a centroid.
+    /// \param options The training parameters of the algorithm.
+    /// \param policy The scaling policy, which derives the batch size and the step of the moving
+    ///        average from the size of the problem.
     centroid_partition(
-        std::size_t k, std::size_t dim, const centroid_partition_options<T>& options = {}
+        std::size_t k,
+        std::size_t dim,
+        const centroid_partition_options<T>& options,
+        const ScalingPolicy& policy
     )
     : _M_options(options),
       _M_sums(k, dim),
@@ -541,7 +583,8 @@ public:
       _M_k(k),
       _M_dim(dim),
       _M_perturb_left(dim),
-      _M_perturb_right(dim)
+      _M_perturb_right(dim),
+      _M_policy(policy)
     {
         // The perturbation alternates along the dimensions, and the factors are halved, since a
         // child has the half of the sum of the donor.
@@ -702,7 +745,7 @@ private:
     std::size_t
     batch_size(std::size_t size) const
     {
-        return ScalingPolicy::batch_size(_M_k, size, _M_options.n_epochs);
+        return _M_policy.batch_size(_M_k, size, _M_options.n_epochs);
     }
 
     /// Peak step size of the cosine decay schedule of the scaling law.
@@ -714,7 +757,7 @@ private:
     T
     alpha0(std::size_t batch, std::size_t size) const
     {
-        return ScalingPolicy::alpha0(_M_k, batch, size, _M_options.n_epochs);
+        return _M_policy.alpha0(_M_k, batch, size, _M_options.n_epochs);
     }
 
     /// Total number of updates of the schedule.
@@ -724,7 +767,7 @@ private:
     std::size_t
     updates(std::size_t batch, std::size_t size) const
     {
-        return ScalingPolicy::updates(batch, size, _M_options.n_epochs);
+        return _M_policy.updates(batch, size, _M_options.n_epochs);
     }
 
     /// Step size of the t-th update of the cosine decay schedule.
@@ -735,7 +778,7 @@ private:
     T
     alpha(T peak, std::size_t t, std::size_t total) const
     {
-        return ScalingPolicy::alpha(peak, t, total);
+        return _M_policy.alpha(peak, t, total);
     }
 
     /// Blends the statistics of a batch into the accumulated counts and sums of the clusters with
