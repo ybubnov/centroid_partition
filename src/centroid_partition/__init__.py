@@ -5,5 +5,5 @@
 from ._centroid_partition import *
 
 __all__ = [
-    "CentroidPartition",
+    "EMeans",
 ]

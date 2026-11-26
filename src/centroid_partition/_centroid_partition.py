@@ -5,11 +5,35 @@
 from typing import Self
 
 
-class CentroidPartition:
-    def __init__(self, n_clusters: int) -> None: ...
+class EMeans:
+    """E-Means clustering.
+
+    Parameters
+    ----------
+
+    n_clusters : int
+        The number of clusters to form as well as the number of centroids to generate.
+
+    random_state : int
+        Determines random number generation for centroid initialization.
+        Use an int to make the randomness deterministic.
+    """
+
+    def __init__(
+        self,
+        n_clusters: int,
+        *,
+        n_epochs: int = 100,
+        random_state: int | None = None,
+        revival_threshold: float = 0.1,
+        revival_delta: float = 1e-7,
+        revival_period: int = 5,
+        alpha0: float | None = None,
+        batch_size: float | None = None,
+    ) -> None: ...
 
     def fit(self, X, y=None) -> Self:
-        """Compute k-means clustering.
+        """Compute e-means clustering.
 
         Parameters
         ----------
