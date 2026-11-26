@@ -32,6 +32,20 @@ class EMeans:
         batch_size: float | None = None,
     ) -> None: ...
 
+    def __sklearn_clone__(self):
+        raise NotImplementedError("__sklearn_clone__ is not implemented")
+
+    def __sklearn_tags__(self):
+        from sklearn.utils import InputTags, Tags, TargetTags
+
+        return Tags(
+            estimator_type="clusterer",
+            non_deterministic=False,
+            requires_fit=True,
+            target_tags=TargetTags(required=False),
+            input_tags=InputTags(two_d_array=True),
+        )
+
     def fit(self, X, y=None) -> Self:
         """Compute e-means clustering.
 
@@ -51,6 +65,9 @@ class EMeans:
             Fitted estimator.
         """
         return self
+
+    def __sklearn_is_fitted__(self) -> bool:
+        raise NotImplementedError("__sklearn_is_fitted__ is not implemented")
 
     def fit_predict(self, X, y=None):
         """Compute cluster centers and predict cluster index for each sample.
