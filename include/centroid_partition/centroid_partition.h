@@ -182,7 +182,6 @@ public:
     {
         assert(k > 0 && dim > 0);
 
-        _M_centroids = T(0);
         _M_bias = std::numeric_limits<T>::infinity();
     }
 
@@ -451,18 +450,34 @@ public:
 };
 
 
+/// The parameters of the training of \ref centroid_partition.
+///
+/// \tparam T data type of the elements (float, double, etc.).
 template <typename T> struct centroid_partition_options {
+    /// The seed of the training: it sets the points, which the centroids are initialized with,
+    /// the shuffle of the points in every epoch, and the draw of the donors of the revival.
     std::size_t seed = 1;
+
+    /// The number of the epochs, an epoch is a pass over all the points in the random order.
+    /// With no epochs there is no training, and the centroids are the points, which they were
+    /// initialized with.
     std::size_t n_epochs = 100;
 
     /// A cluster is dead, if its count is below this fraction of the mean count of the clusters.
-    T revival_threshold = 0.1f;
+    /// The dead clusters are revived by splitting the clusters, which are alive, zero revives
+    /// nothing.
+    T revival_threshold = T(0.1);
 
-    /// The relative perturbation of the centroid of a donor, when a dead cluster is revived, it is
-    /// the machine epsilon of BF16 by default.
+    /// The relative perturbation of the centroid of a donor, when a dead cluster is revived: the
+    /// centroids of the donor and of the dead cluster are the centroid of the donor multiplied by
+    /// 1 + delta and 1 - delta, with the signs alternating along the dimensions.
+    ///
+    /// The delta must be small, so that the split stays local to the donor, and it is the machine
+    /// epsilon of bfloat16 by default.
     T revival_delta = T(0x1p-7);
 
-    /// The number of the batches between the revivals of the dead clusters, zero disables them.
+    /// The number of the batches between the revivals of the dead clusters, the batches
+    /// are counted from the beginning of the training. Zero disables the revival.
     std::size_t revival_period = 5;
 };
 
@@ -625,7 +640,6 @@ public:
         // final centroids are computed.
         detail::simd_vector<T> last_counts(_M_k);
         detail::simd_matrix<T> last_sums(_M_k, _M_dim);
-        last_sums = T(0);
 
         // One update per batch, with ceil(size / B) batches in every epoch.
         for (auto epoch = 0uz, t = 0uz; epoch < _M_options.n_epochs; ++epoch) {

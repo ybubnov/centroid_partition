@@ -140,8 +140,6 @@ TEMPLATE_TEST_CASE(
 
     detail::simd_vector<TestType> counts(k);
     detail::simd_matrix<TestType> sums(k, dim);
-    counts = 0;
-    sums = 0;
 
     for (std::size_t i = 0; i < n; ++i) {
         const auto j = idx[i];
@@ -360,8 +358,6 @@ TEMPLATE_TEST_CASE(
     // The first clusters are live and the others are empty.
     const auto centroids = make_simd_matrix<TestType>(k, dim, 1, 10, rng);
     detail::simd_vector<TestType> counts(k);
-
-    counts = 0;
     std::fill(counts.data(), counts.data() + live, live_count);
 
     ::centroid_partition::centroid_partition<TestType> clustering(k, dim);
@@ -423,7 +419,6 @@ TEST_CASE(
     std::size_t num_divides = 0;
     for (std::size_t i = 0; i < draws; ++i) {
         centroid_partition_accessor::set_clusters(clustering, counts, centroids);
-
         centroid_partition_accessor::revive_dead_clusters(clustering, rng);
 
         // The donor has the half of its count, and the empty cluster has the same count.
@@ -435,4 +430,184 @@ TEST_CASE(
     const auto share = static_cast<double>(num_divides) / static_cast<double>(draws);
     REQUIRE(share > 0.85);
     REQUIRE(share < 0.95);
+}
+
+
+/// The scaling policy with the fixed batch size, so that a test knows the batches of the training.
+template <typename T, std::size_t Batch> struct fixed_batch_policy {
+    static std::size_t
+    batch_size(std::size_t, std::size_t n, std::size_t)
+    {
+        return std::min(Batch, n);
+    }
+
+    static T
+    alpha0(std::size_t, std::size_t, std::size_t, std::size_t)
+    {
+        return T(0.5);
+    }
+
+    static std::size_t
+    updates(std::size_t batch, std::size_t n, std::size_t epochs)
+    {
+        return default_scaling_policy<T>::updates(batch, n, epochs);
+    }
+
+    static T
+    alpha(T alpha0, std::size_t, std::size_t)
+    {
+        return alpha0;
+    }
+};
+
+
+TEST_CASE(
+    "default_scaling_policy counts the shorter last batch of an epoch", "[centroid_partition]"
+)
+{
+    using policy = default_scaling_policy<float>;
+
+    REQUIRE(policy::updates(4, 8, 3) == 6);
+    REQUIRE(policy::updates(4, 10, 3) == 9);
+    REQUIRE(policy::updates(4, 11, 1) == 3);
+    REQUIRE(policy::updates(32, 32, 5) == 5);
+    REQUIRE(policy::updates(32, 33, 5) == 10);
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition averages all the points of the last epoch",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    const auto n = GENERATE(as<std::size_t>{}, 7, 10, 11, 13, 100);
+    const auto n_epochs = GENERATE(as<std::size_t>{}, 1, 2, 3);
+    const std::size_t dim = 5;
+    const std::size_t k = 1;
+
+    const auto points = make_simd_matrix<TestType>(n, dim, 1, 10);
+
+    centroid_partition_options<TestType> options;
+    options.n_epochs = n_epochs;
+
+    // There is a single cluster, so all the points are assigned to it, whichever way the centroid
+    // moves. The batch of 4 points does not divide the points, and the last batch is shorter.
+    using ScalingPolicy = fixed_batch_policy<TestType, 4>;
+    using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
+    Clustering clustering(k, dim, options);
+
+    detail::simd_matrix<TestType> centroids(k, dim);
+    clustering(points.data(), points.data() + n * dim, centroids.data());
+
+    for (std::size_t t = 0; t < dim; ++t) {
+        TestType mean = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            mean += points[i, t];
+        }
+        mean /= static_cast<TestType>(n);
+
+        REQUIRE(centroids[0, t] == Catch::Approx(mean));
+    }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition finalizes the centroids with the means of the assigned points",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    const auto n = GENERATE(as<std::size_t>{}, 20, 100);
+    const auto k = GENERATE(as<std::size_t>{}, 2, 3, 7);
+    const auto seed = GENERATE(as<std::size_t>{}, 1, 2, 3);
+    const std::size_t dim = 4;
+
+    const auto points = make_simd_matrix<TestType>(n, dim, 1, 10);
+
+    centroid_partition_options<TestType> options;
+    options.n_epochs = 1;
+    options.seed = seed;
+
+    // The batch is the whole dataset and there is a single epoch, so every point is assigned to
+    // the initial centroids, which are the points picked by the random choice.
+    using ScalingPolicy = fixed_batch_policy<TestType, 1000>;
+    using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
+
+    Clustering clustering(k, dim, options);
+
+    detail::simd_matrix<TestType> centroids(k, dim);
+    clustering(points.data(), points.data() + n * dim, centroids.data());
+
+    detail::simd_matrix<TestType> initial(k, dim);
+    detail::random_choose selection(n, k, seed);
+    for (std::size_t j = 0; j < k; ++j) {
+        initial[j] = points[selection()];
+    }
+
+    // The points are assigned to the initial centroids by the same ranking function as in the
+    // training, so the nearest of two almost equidistant centroids is not decided differently.
+    using IndexType = detail::integer_type_t<TestType>;
+    detail::simd_vector<IndexType> indices(n);
+    centroid_nearest_search<TestType> search(k, dim, initial.data());
+    search(points.data(), points.data() + n * dim, indices.data());
+
+    // The vector is zero-filled by the constructor.
+    detail::simd_vector<std::size_t> counts(k);
+    detail::simd_matrix<TestType> means(k, dim);
+
+    for (std::size_t i = 0; i < n; ++i) {
+        counts[indices[i]] += 1;
+        means[indices[i]] += points[i];
+    }
+
+    for (std::size_t j = 0; j < k; ++j) {
+        // Every initial centroid is a point, so it is assigned to a cluster.
+        REQUIRE(counts[j] > 0);
+        for (std::size_t t = 0; t < dim; ++t) {
+            const auto mean = means[j, t] / static_cast<TestType>(counts[j]);
+            REQUIRE(centroids[j, t] == Catch::Approx(mean));
+        }
+    }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_partition keeps the centroid of a cluster without points",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    const std::size_t n = 12;
+    const std::size_t dim = 3;
+    const std::size_t k = 2;
+
+    // All the points are the same, so the two initial centroids are equal, and every point is
+    // assigned to the same one of them, the other cluster gets no points.
+    const auto row = make_simd_matrix<TestType>(1, dim, 1, 10);
+    detail::simd_matrix<TestType> points(n, dim);
+    for (std::size_t i = 0; i < n; ++i) {
+        points[i] = row[0];
+    }
+
+    centroid_partition_options<TestType> options;
+    options.n_epochs = 1;
+
+    using ScalingPolicy = fixed_batch_policy<TestType, 1000>;
+    using Clustering = ::centroid_partition::centroid_partition<TestType, ScalingPolicy>;
+
+    Clustering clustering(k, dim, options);
+
+    detail::simd_matrix<TestType> centroids(k, dim);
+    clustering(points.data(), points.data() + n * dim, centroids.data());
+
+    // The cluster with no points keeps its centroid instead of the division of zero by zero.
+    for (std::size_t j = 0; j < k; ++j) {
+        for (std::size_t t = 0; t < dim; ++t) {
+            REQUIRE(centroids[j, t] == Catch::Approx(row[0, t]));
+        }
+    }
 }

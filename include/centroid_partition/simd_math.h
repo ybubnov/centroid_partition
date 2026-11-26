@@ -265,7 +265,7 @@ template <typename T> struct simd_matrix {
     std::size_t _M_size1;
 
     simd_matrix(std::size_t size0, std::size_t size1)
-    : _M_owner(new T[size0 * size1], std::default_delete<T[]>()),
+    : _M_owner(new T[size0 * size1](), std::default_delete<T[]>()),
       _M_data(_M_owner.get()),
       _M_size0(size0),
       _M_size1(size1)
