@@ -40,6 +40,10 @@ Homepage = "https://github.com/ybubnov/centroid_partition"
 Repository = "https://github.com/ybubnov/centroid_partition"
 
 
+[dependency-groups]
+test = ["pytest", "scikit-learn"]
+
+
 [build-system]
 requires = ["scikit-build-core >=0.5.0", "nanobind >=2.0.0"]
 build-backend = "scikit_build_core.build"
@@ -66,14 +70,29 @@ CENTROID_PARTITION_BUILD_TESTS = "OFF"
 VCPKG_MANIFEST_NO_DEFAULT_FEATURES = "ON"
 
 
+# The Python tests are in the same directory as the C++ ones. The importlib mode does not put the
+# directory into sys.path, which holds the centroid_partition directory of the C++ test helpers:
+# it would be imported as an empty namespace package, if the package is not installed.
+[tool.pytest.ini_options]
+testpaths = ["test"]
+addopts = ["--import-mode=importlib"]
+
+
 # Configuration for Ruff linting and automatic formatting tool.
 # See more in documentation for Ruff: https://docs.astral.sh/ruff/
 [tool.ruff]
 line-length = 100
 
 
-# Configuration for the mypy type checker. scikit-learn is an optional dependency, which is only
-# imported to describe the estimator, so it is not required to check the package.
+# Configuration for the mypy type checker.
+[tool.mypy]
+# The test directory has the centroid_partition directory of the C++ test helpers, which mypy would
+# take for the package (as a namespace package) when the package is not installed, like it is not
+# in the pre-commit environment.
+namespace_packages = false
+
+# scikit-learn is an optional dependency, which is only imported to describe the estimator, so it
+# is not required to check the package.
 [[tool.mypy.overrides]]
 module = "sklearn.*"
 ignore_missing_imports = true

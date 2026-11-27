@@ -150,7 +150,7 @@ class EMeans:
             if name not in valid_params:
                 raise ValueError(
                     f"Invalid parameter {name!r} for estimator {self}. "
-                    f"Valid parameters are: {valid_params!r}."
+                    f"Valid parameters are: {sorted(valid_params)!r}."
                 )
             setattr(self, name, value)
         return self
