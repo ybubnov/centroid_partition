@@ -1,4 +1,4 @@
-# Centroid Partition - SIMD-accelerated centroid clustering algorithms
+# Centroid Partition - SIMD-accelerated centroid-based clustering
 
 The dependencies are installed by [vcpkg](https://vcpkg.io), so point `VCPKG_ROOT` to its checkout:
 
