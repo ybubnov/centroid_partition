@@ -9,6 +9,7 @@ authors = [
 ]
 
 requires-python = ">=3.12"
+dependencies = ["numpy >=1.26"]
 keywords = ["clustering", "k-means", "simd"]
 
 # See https://pypi.python.org/pypi?%3Aaction=list_classifiers
@@ -40,7 +41,7 @@ Repository = "https://github.com/ybubnov/centroid_partition"
 
 
 [build-system]
-requires = ["scikit-build-core >=0.5.0", "nanobind >=1.3.2"]
+requires = ["scikit-build-core >=0.5.0", "nanobind >=2.0.0"]
 build-backend = "scikit_build_core.build"
 
 
@@ -69,6 +70,13 @@ VCPKG_MANIFEST_NO_DEFAULT_FEATURES = "ON"
 # See more in documentation for Ruff: https://docs.astral.sh/ruff/
 [tool.ruff]
 line-length = 100
+
+
+# Configuration for the mypy type checker. scikit-learn is an optional dependency, which is only
+# imported to describe the estimator, so it is not required to check the package.
+[[tool.mypy.overrides]]
+module = "sklearn.*"
+ignore_missing_imports = true
 
 
 [tool.format]
