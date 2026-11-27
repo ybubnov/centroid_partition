@@ -3,3 +3,6 @@
 // SPDX-FileType: SOURCE
 
 #include <nanobind/nanobind.h>
+
+
+NB_MODULE(_C, m) { m.doc() = "SIMD-accelerated centroid clustering"; }

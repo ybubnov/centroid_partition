@@ -1,11 +1,18 @@
 {
   "name": "centroid-partition",
-  "version": "1.0.0",
   "description": "SIMD-accelerated centroid clustering",
   "homepage": "https://github.com/ybubnov/centroid_partition",
   "dependencies": [
-    {"name": "catch2", "host": true},
     {"name": "highway", "features": ["contrib"]},
     "tbb"
-  ]
+  ],
+  "default-features": ["tests"],
+  "features": {
+    "tests": {
+      "description": "Dependencies of the unit tests",
+      "dependencies": [
+        {"name": "catch2", "host": true}
+      ]
+    }
+  }
 }

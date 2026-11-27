@@ -17,6 +17,14 @@ class EMeans:
     random_state : int
         Determines random number generation for centroid initialization.
         Use an int to make the randomness deterministic.
+
+    Attributes
+    ----------
+    cluster_centers_ : ndarray of shape (n_clusters, n_features)
+        Coordinates of cluster centers.
+
+    labels_ : ndarray of shape (n_samples,)
+        Labels of each point.
     """
 
     def __init__(
