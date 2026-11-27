@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Self
 import numpy as np
 from numpy.typing import ArrayLike, DTypeLike, NDArray
 
-from . import _C
+from . import _cc
 
 if TYPE_CHECKING:
     from sklearn.utils import Tags
@@ -239,7 +239,7 @@ class EMeans:
         if seed is None:
             seed = secrets.randbits(32)
 
-        self.cluster_centers_, self.labels_ = _C.fit(
+        self.cluster_centers_, self.labels_ = _cc.fit(
             X,
             self.n_clusters,
             n_epochs=self.n_epochs,
@@ -302,4 +302,4 @@ class EMeans:
                 f"X has {X.shape[1]} features, but EMeans is expecting "
                 f"{self.n_features_in_} features as input"
             )
-        return _C.predict(X, self.cluster_centers_)
+        return _cc.predict(X, self.cluster_centers_)

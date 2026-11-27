@@ -245,7 +245,7 @@ bind(nb::module_& m)
 } // namespace
 
 
-NB_MODULE(_C, m)
+NB_MODULE(_cc, m)
 {
     m.doc() = "SIMD-accelerated centroid clustering";
 
