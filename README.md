@@ -1,6 +1,9 @@
 # Centroid Partition - SIMD-accelerated centroid clustering algorithms
 
+The dependencies are installed by [vcpkg](https://vcpkg.io), so point `VCPKG_ROOT` to its checkout:
+
 ```sh
+export VCPKG_ROOT=$HOME/vcpkg
 cmake --preset=default
 cmake --build build --config Release
 ```

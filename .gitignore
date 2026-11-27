@@ -2,6 +2,9 @@
 build/
 test_fixture/
 
+# Personal CMake presets
+CMakeUserPresets.json
+
 # Doxygen output
 documentation/_xml
 
