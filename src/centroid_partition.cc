@@ -217,18 +217,28 @@ template <typename T>
 void
 bind(nb::module_& m)
 {
+    // clang-format off
     m.def(
-        "fit", &fit<T>, nb::arg("X").noconvert(), nb::arg("n_clusters"), nb::arg("n_epochs"),
-        nb::arg("seed"), nb::arg("revival_threshold"), nb::arg("revival_delta"),
-        nb::arg("revival_period"), nb::arg("batch_size") = nb::none(),
+        "fit", &fit<T>,
+        nb::arg("X").noconvert(),
+        nb::arg("n_clusters"),
+        nb::arg("n_epochs"),
+        nb::arg("seed"),
+        nb::arg("revival_threshold"),
+        nb::arg("revival_delta"),
+        nb::arg("revival_period"),
+        nb::arg("batch_size") = nb::none(),
         nb::arg("alpha0") = nb::none(),
         "Trains the centroids on the samples, and returns the centroids and the labels."
     );
 
     m.def(
-        "predict", &predict<T>, nb::arg("X").noconvert(), nb::arg("centroids").noconvert(),
+        "predict", &predict<T>,
+        nb::arg("X").noconvert(),
+        nb::arg("centroids").noconvert(),
         "Finds the nearest centroid of every sample."
     );
+    // clang-format on
 }
 
 
