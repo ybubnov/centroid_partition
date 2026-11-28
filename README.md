@@ -1,7 +1,7 @@
 # Centroid Partition - SIMD-accelerated K-means clustering
 
 This is a SIMD-accelerated library for centroid-based clustering. The implementation is based
-on E-means algorithm, introduced by Swann Bessa, et al. [^1].
+on E-means algorithm, introduced by Swann Bessa, et al.[^1].
 
 The original code from the paper is distributed along with
 [faiss](https://github.com/facebookresearch/faiss/tree/v1.16.0/contrib/e_means) library. The
@@ -40,3 +40,7 @@ cmake --build build --config Release
 
 The `centroid_partition` library is distributed under BSD 3-clause license.
 See the [LICENSE](LICENSE) file for full license text.
+
+[^1]: Swann Bessa and Pierre-Emmanuel Mazaré and Gergely Szilvasy and Hugo Touvron and
+      David Picard and Matthijs Douze and Hervé Jégou -
+      [e-means: outperforming k-means (in one-tenth the epochs)](https://arxiv.org/abs/2611.09501).
