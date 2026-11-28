@@ -44,6 +44,10 @@ html_theme_options = {
     "navigation_depth": 2,
     "collapse_navigation": False,
     "sidebar_includehidden": True,
+    "announcement": (
+        '<a href="https://github.com/ybubnov/centroid_partition/releases/tag/v1.0.0">'
+        "Centroid Partition v1.0.0 released</a>"
+    ),
     "show_nav_level": 1,
     "show_toc_level": 1,
     "icon_links": [

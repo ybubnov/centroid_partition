@@ -38,7 +38,8 @@ void
 simd_mul(T* a, std::size_t n, T value);
 
 
-/// Divides the vector by a scalar, out[i] = a[i] / value. The output can be the vector itself.
+/// Divides the vector by a scalar, \p out[i] = \p a[i] / \p value. The output can be the vector
+/// itself.
 template <typename T>
 void
 simd_div(const T* a, T value, T* out, std::size_t n);
@@ -64,7 +65,8 @@ T
 simd_dot(const T* a, const T* b, std::size_t n);
 
 
-/// Adds the scaled vector to another one, y += a * x element-wise. The vectors must not overlap.
+/// Adds the scaled vector to another one, \p y += \p a * \p x element-wise. The vectors must not
+/// overlap.
 template <typename T>
 void
 simd_fma(T* y, const T* x, std::size_t n, T a);
@@ -98,13 +100,13 @@ template <typename T> using integer_type_t = typename integer_type<T>::type;
 
 /// Assigns every point to the nearest centroid.
 ///
-/// \param points The n points, in the rows of the row-major matrix of n x dim elements.
+/// \param points The \p n points, in the rows of the row-major matrix of \p n x \p dim elements.
 /// \param n The number of points.
-/// \param centers Rhe transposed centroids, the row-major matrix of dim x k_padded elements.
-/// \param bias The squared norms of the centroids, k_padded elements, infinite for the padding.
+/// \param centers The transposed centroids, the row-major matrix of \p dim x \p k_padded elements.
+/// \param bias The squared norms of the centroids, \p k_padded elements, infinite for the padding.
 /// \param k_padded The number of centroids padded up to a multiple of simd_lanes.
 /// \param dim The dimensionality of the points and of the centroids.
-/// \param out The n indices of the nearest centroids.
+/// \param out The \p n indices of the nearest centroids.
 template <typename T>
 void
 simd_search_nearest(
@@ -236,7 +238,7 @@ template <typename T> struct simd_vector {
         return *this;
     }
 
-    /// Adds \ref v, scaled by \ref alpha, to a vector in-place.
+    /// Adds \p v, scaled by \p alpha, to a vector in-place.
     ///
     /// \param v The vector to add.
     /// \param alpha The scale of the vector.
@@ -354,7 +356,7 @@ template <typename T> struct simd_matrix {
         return *this;
     }
 
-    /// Adds \ref m, scaled by \ref alpha, to a matrix in-place.
+    /// Adds \p m, scaled by \p alpha, to a matrix in-place.
     ///
     /// \param m The matrix to add.
     /// \param alpha The scale of the matrix.
@@ -399,8 +401,9 @@ template <typename T> struct simd_matrix {
         a.for_each([&](std::size_t i, const auto& vec) { result[i] = vec.dot(b[i]); });
     }
 
-    /// The view of the rows [start, start + length) of the matrix, the length is cut to the number
-    /// of the remaining rows. The view shares the elements with the matrix, and writes through.
+    /// The view of the rows [\p start, \p start + \p length) of the matrix, the \p length is cut to
+    /// the number of the remaining rows. The view shares the elements with the matrix, and writes
+    /// through.
     simd_matrix<T>
     narrow(std::size_t start, std::size_t length)
     {
@@ -410,8 +413,8 @@ template <typename T> struct simd_matrix {
         return simd_matrix<T>(data() + _M_size1 * start, size0, _M_size1);
     }
 
-    /// The constant view of the rows [start, start + length) of the matrix, the length is cut to
-    /// the number of the remaining rows.
+    /// The constant view of the rows [\p start, \p start + \p length) of the matrix, the \p length
+    /// is cut to the number of the remaining rows.
     const simd_matrix<T>
     narrow(std::size_t start, std::size_t length) const
     {

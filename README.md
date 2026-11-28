@@ -1,4 +1,4 @@
-# Centroid Partition - SIMD-accelerated K-means clustering
+# Centroid Partition - SIMD-accelerated E-means clustering
 
 This is a SIMD-accelerated library for centroid-based clustering. The implementation is based
 on E-means algorithm, introduced by Swann Bessa, et al.[^1].

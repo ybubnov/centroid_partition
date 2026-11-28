@@ -155,7 +155,7 @@ round_up(std::size_t n, std::size_t multiple) noexcept
 
 
 /// The function, which ranks the centroids for a point, and which is evaluated by the
-/// \ref simd_search_nearest kernel.
+/// `simd_search_nearest` kernel.
 ///
 /// The score of a point x for the centroid c_j is ||c_j||^2 - 2 * x . c_j, and the lower score
 /// ranks higher. It is the squared Euclidean distance without the term ||x||^2, which is the same
@@ -458,7 +458,8 @@ public:
 };
 
 
-/// The parameters of the training of \ref centroid_partition.
+/// The parameters of the training of
+/// \ref centroid_partition::centroid_partition "centroid_partition".
 ///
 /// \tparam T data type of the elements (float, double, etc.).
 template <typename T> struct centroid_partition_options {
@@ -537,7 +538,8 @@ public:
     using value_type = T;
     using index_type = detail::integer_type_t<value_type>;
 
-    /// The \ref centroid_partition constructor with the default options and scaling policy.
+    /// The \ref centroid_partition::centroid_partition "centroid_partition" constructor with the
+    /// default options and scaling policy.
     ///
     /// \param k The number of clusters to form.
     /// \param dim The dimensionality of a centroid.
@@ -545,7 +547,8 @@ public:
     : centroid_partition(k, dim, centroid_partition_options<T>{}, ScalingPolicy{})
     {}
 
-    /// The \ref centroid_partition constructor with the default scaling policy.
+    /// The \ref centroid_partition::centroid_partition "centroid_partition" constructor with the
+    /// default scaling policy.
     ///
     /// \param k The number of clusters to form.
     /// \param dim The dimensionality of a centroid.
@@ -554,7 +557,8 @@ public:
     : centroid_partition(k, dim, options, ScalingPolicy{})
     {}
 
-    /// The \ref centroid_partition constructor with the default options.
+    /// The \ref centroid_partition::centroid_partition "centroid_partition" constructor with the
+    /// default options.
     ///
     /// \param k The number of clusters to form.
     /// \param dim The dimensionality of a centroid.
@@ -564,7 +568,8 @@ public:
     : centroid_partition(k, dim, centroid_partition_options<T>{}, policy)
     {}
 
-    /// The \ref centroid_partition constructor with the custom options and scaling policy.
+    /// The \ref centroid_partition::centroid_partition "centroid_partition" constructor with the
+    /// custom options and scaling policy.
     ///
     /// \param k The number of clusters to form.
     /// \param dim The dimensionality of a centroid.
@@ -750,7 +755,7 @@ private:
 
     /// Peak step size of the cosine decay schedule of the scaling law.
     ///
-    /// \param batch the batch size B, as returned by \ref batch_size.
+    /// \param batch the batch size B, as returned by `ScalingPolicy::batch_size` method.
     /// \param size the number of points in the dataset.
     ///
     /// \return the peak step size, below one.
@@ -762,7 +767,7 @@ private:
 
     /// Total number of updates of the schedule.
     ///
-    /// \param batch the batch size B, as returned by \ref batch_size.
+    /// \param batch the batch size B, as returned by `ScalingPolicy::batch_size` method.
     /// \param size the number of points in the dataset.
     std::size_t
     updates(std::size_t batch, std::size_t size) const
@@ -772,9 +777,9 @@ private:
 
     /// Step size of the t-th update of the cosine decay schedule.
     ///
-    /// \param peak the peak step size, as returned by \ref alpha0.
+    /// \param peak the peak step size, as returned by `ScalingPolicy::alpha0`.
     /// \param t the zero-based index of the update.
-    /// \param total the total number of updates, as returned by \ref updates.
+    /// \param total the total number of updates, as returned by `ScalingPolicy::updates`.
     T
     alpha(T peak, std::size_t t, std::size_t total) const
     {
@@ -787,9 +792,9 @@ private:
     /// \f[ N_j = \gamma N_j + (1 - \gamma) n_j \f]
     /// \f[ S_j = \gamma S_j + (1 - \gamma) s_j \f]
     ///
+    /// \param counts the number n_j of the points of every cluster in the batch.
+    /// \param sums the sum s_j of the points of every cluster in the batch, in the rows.
     /// \param gamma the decay factor of the average.
-    /// \param batch_counts the number n_j of the points of every cluster in the batch.
-    /// \param batch_sums the sum s_j of the points of every cluster in the batch, in the rows.
     void
     exponential_moving_average_update(
         const detail::simd_vector<T>& counts, const detail::simd_matrix<T>& sums, T gamma
