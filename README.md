@@ -1,4 +1,26 @@
-# Centroid Partition - SIMD-accelerated centroid-based clustering
+# Centroid Partition - SIMD-accelerated K-means clustering
+
+This is a SIMD-accelerated library for centroid-based clustering. The implementation is based
+on E-means algorithm, introduced by Swann Bessa, et al. [^1].
+
+The original code from the paper is distributed along with
+[faiss](https://github.com/facebookresearch/faiss/tree/v1.16.0/contrib/e_means) library. The
+Centroid Partition library is written to keep the library size small within a minimum set of
+dependencies. The Centroid Partition library exposes both C++ and Python API.
+
+# Installation
+
+The C++ library could be installed into your project using `vcpkg` (release in progress).
+```sh
+vcpkg install centroid-partition
+```
+
+The Python bindings could be installed from PyPI like following:
+```sh
+pip install centroid-partition
+```
+
+## Building
 
 The dependencies are installed by [vcpkg](https://vcpkg.io), so point `VCPKG_ROOT` to its checkout:
 

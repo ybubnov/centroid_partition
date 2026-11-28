@@ -1,6 +1,6 @@
 :html_theme.sidebar_secondary.remove: true
 
-SIMD-accelerated clustering library
+SIMD-accelerated K-means clustering
 ===================================
 
 TBD.
