@@ -1,4 +1,4 @@
-PROJECT_NAME = metalchat
+PROJECT_NAME = centroid_partition
 INPUT = ../include/centroid_partition/
 RECURSIVE = YES
 SEARCH_INCLUDES = YES

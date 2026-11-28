@@ -6,6 +6,18 @@ SIMD-accelerated E-means clustering
 TBD.
 
 
+User Guide
+^^^^^^^^^^
+
+Information about installation and usage of the Centroid Partition library.
+
+
+.. toctree::
+   :maxdepth: 2
+
+   User Guide <guides/index>
+
+
 Development notes and contribution guide
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

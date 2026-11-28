@@ -70,6 +70,7 @@ class EMeans:
 
     Attributes
     ----------
+
     cluster_centers_ : ndarray of shape (n_clusters, n_features)
         Coordinates of cluster centers.
 

@@ -90,8 +90,15 @@ dl.enumerator {
 dl.cpp dd {
     margin-left: 1rem !important;
 }
+dl.py dd {
+    margin-left: 1rem !important;
+}
 
 .cpp .sig {
+    font-size: 0.9rem;
+    font-style: normal;
+}
+.py .sig {
     font-size: 0.9rem;
     font-style: normal;
 }
@@ -103,6 +110,9 @@ dl.cpp dd {
 dl.cpp.class .sig-name.descname {
     color: var(--class-link-color);
 }
+dl.py.class .sig-name.descname {
+    color: var(--class-link-color);
+}
 
 dl.cpp.struct .sig-name.descname {
     color: var(--struct-link-color);
@@ -111,12 +121,21 @@ dl.cpp.struct .sig-name.descname {
 dl.cpp.function .sig-name.descname {
     color: var(--function-link-color);
 }
+dl.py.method .sig-name.descname {
+    color: var(--function-link-color);
+}
 
 .cpp .function .k {
     font-weight: normal;
 }
+.py .method .k {
+    font-weight: normal;
+}
 
 dl.cpp.var {
+    margin-bottom: 0;
+}
+dl.py.attribute {
     margin-bottom: 0;
 }
 
@@ -126,4 +145,9 @@ dl.cpp.type {
 
 .highlight .c1 {
     font-style: italic;
+}
+
+/* The prompts of the REPL and of the shell examples are not selected together with the code. */
+.highlight .gp {
+    user-select: none;
 }

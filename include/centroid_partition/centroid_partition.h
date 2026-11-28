@@ -39,24 +39,46 @@ namespace centroid_partition {
 ///
 /// \tparam T data type of the elements (float, double, etc.).
 template <std::floating_point T> struct default_scaling_policy {
-    // Batch law, "knee at 0.2%": B = c * k^(a_k) * n^(a_n) * T^(a_T).
+    /// The coefficient of the batch law, "knee at 0.2%", which gives the batch size B from the
+    /// number of the clusters k, the number of the points n and the number of the epochs:
+    /// B = batch_c * k^batch_k * n^batch_n * epochs^batch_t.
     T batch_c = 0.035;
+
+    /// The exponent of the number of the clusters in the batch law, see \ref batch_c.
     T batch_k = 0.13;
+
+    /// The exponent of the number of the points in the batch law, see \ref batch_c.
     T batch_n = 0.88;
+
+    /// The exponent of the number of the epochs in the batch law, see \ref batch_c.
     T batch_t = 0.81;
 
-    // For larger datasets, batch size is divided by 8.
+    /// The number of the points, above which a dataset is large, and the batch size is divided by
+    /// \ref large_dataset_divisor.
     std::size_t large_dataset = 2'000'000;
+
+    /// The divisor of the batch size of a large dataset, see \ref large_dataset.
     T large_dataset_divisor = 8;
 
-    // Step law: a0 = c * k^(a_k) * B^(a_B) * n^(a_n) * T^(a_T).
+    /// The coefficient of the step law, which gives the peak step size a0 from the number of the
+    /// clusters k, the batch size B, the number of the points n and the number of the epochs:
+    /// a0 = step_c * k^step_k * B^step_b * n^step_n * epochs^step_t. The peak step size is capped
+    /// just below one.
     T step_c = 0.824;
+
+    /// The exponent of the number of the clusters in the step law, see \ref step_c.
     T step_k = -0.46;
+
+    /// The exponent of the batch size in the step law, see \ref step_c.
     T step_b = 0.90;
+
+    /// The exponent of the number of the points in the step law, see \ref step_c.
     T step_n = -0.45;
+
+    /// The exponent of the number of the epochs in the step law, see \ref step_c.
     T step_t = -0.11;
 
-    // Fraction of the peak step size left at the end of the cosine decay schedule.
+    /// The fraction of the peak step size, which is left at the end of the cosine decay schedule.
     T step_epsilon = 0.1;
 
     /// Batch size rounded to the nearest power of two and capped at the dataset size.
@@ -417,7 +439,10 @@ private:
     detail::centroid_ranking_function<T> _M_ranking;
 
 public:
+    /// The type of the elements of the points and of the centroids.
     using value_type = T;
+
+    /// The type of the index of a centroid, the unsigned integer as wide as the elements.
     using index_type = detail::integer_type_t<T>;
 
     /// The \ref centroid_nearest_search constructor.
@@ -535,7 +560,10 @@ private:
     ScalingPolicy _M_policy;
 
 public:
+    /// The type of the elements of the points and of the centroids.
     using value_type = T;
+
+    /// The type of the index of a cluster, the unsigned integer as wide as the elements.
     using index_type = detail::integer_type_t<value_type>;
 
     /// The \ref centroid_partition::centroid_partition "centroid_partition" constructor with the
@@ -601,6 +629,7 @@ public:
         }
     }
 
+    /// The options of the training, which the clustering was constructed with.
     const centroid_partition_options<T>&
     options() const noexcept
     {
