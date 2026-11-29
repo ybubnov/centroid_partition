@@ -21,6 +21,9 @@ arrays that support `Buffer Protocol <https://docs.python.org/3/c-api/buffer.htm
 
 .. seealso::
 
+   :doc:`E-Means Python clustering guide </guides/python>`
+      A demo of E-Means clustering on the handwritten digits data.
+
    Centroid Partition's :doc:`C++ reference </reference/cpp>`.
       Documentation of ``centroid_partition`` C++ library.
 
