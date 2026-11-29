@@ -1,4 +1,4 @@
-Python rerefence
+Python reference
 ================
 
 The package provides the E-means clustering and the search of the nearest centroids for
