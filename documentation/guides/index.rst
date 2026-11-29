@@ -5,3 +5,4 @@ Guides
    :maxdepth: 2
 
    cpp
+   python
