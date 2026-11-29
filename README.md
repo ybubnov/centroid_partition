@@ -48,7 +48,7 @@ array([0, 0, 0, 1, 1, 1], dtype=int32)
 array([0, 1], dtype=int32)
 >>> emeans.cluster_centers_
 array([[ 1.,  2.],
-       [10.,  2.]])
+       [10.,  2.]], dtype=float32)
 ```
 
 With the C++ library `centroid_partition` you can do the same: train the centroids on the points,

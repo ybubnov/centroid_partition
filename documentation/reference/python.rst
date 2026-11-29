@@ -17,7 +17,7 @@ arrays that support `Buffer Protocol <https://docs.python.org/3/c-api/buffer.htm
    array([0, 1], dtype=int32)
    >>> emeans.cluster_centers_
    array([[ 1.,  2.],
-          [10.,  2.]])
+          [10.,  2.]], dtype=float32)
 
 .. seealso::
 
