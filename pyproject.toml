@@ -86,7 +86,7 @@ addopts = ["--import-mode=importlib"]
 #
 # To run cibuildwheel locally, point VCPKG_ROOT and CMAKE_TOOLCHAIN_FILE to a checkout of vcpkg.
 [tool.cibuildwheel]
-build = "cp312-* cp313-* cp314-* cp315-*"
+build = "cp312-*"
 skip = "*-musllinux_*"
 
 # The wheel is tested with the Python tests of the repository, which need the test dependency group.

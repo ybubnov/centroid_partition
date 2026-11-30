@@ -16,12 +16,15 @@ jobs:
         include:
           - os: ubuntu-latest
           - os: ubuntu-24.04-arm
-          - os: macos-14
+          - os: macos-15
           - os: windows-latest
             # Static libraries for the release configuration, linked with the dynamic C runtime.
             cmake_args: -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release
 
     steps:
+      - name: Checkout source code
+        uses: actions/checkout@v7
+
       # The dependencies of the extension are installed by vcpkg during the configuration of the
       # project. The manifest has no baseline, so the checkout defines the versions of the
       # dependencies, and it is pinned to a release.
