@@ -39,8 +39,9 @@ centroids of other points.
 ```pycon
 >>> import numpy as np
 >>> from centroid_partition import EMeans
->>> X = np.array([[1, 2], [1, 4], [1, 0], [10, 2], [10, 4], [10, 0]], dtype=np.float32)
->>> emeans = EMeans(n_clusters=2, random_state=0).fit(X)
+>>> X = np.array([[1, 2], [1, 4], [1, 0],
+...               [10, 2], [10, 4], [10, 0]], dtype=np.float32)
+>>> emeans = EMeans(n_clusters=2, random_state=3).fit(X)
 >>> emeans.labels_
 array([0, 0, 0, 1, 1, 1], dtype=int32)
 >>> emeans.predict([[0, 0], [12, 3]])

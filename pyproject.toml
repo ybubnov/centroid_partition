@@ -111,6 +111,7 @@ archs = ["AMD64"]
 # See more in documentation for Ruff: https://docs.astral.sh/ruff/
 [tool.ruff]
 line-length = 100
+extend-exclude = ["*.md"]
 
 
 # Configuration for the mypy type checker.
