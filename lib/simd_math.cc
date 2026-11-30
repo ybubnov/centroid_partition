@@ -334,8 +334,10 @@ simd_sub(const T* a, const T* b, T* out, std::size_t n)
 }
 
 
-template decltype(simd_sub<float>) simd_sub<float>;
-template decltype(simd_sub<double>) simd_sub<double>;
+template void
+simd_sub<float>(const float*, const float*, float*, std::size_t);
+template void
+simd_sub<double>(const double*, const double*, double*, std::size_t);
 
 
 template <typename T>
@@ -347,8 +349,10 @@ simd_add(const T* a, const T* b, T* out, std::size_t n)
 }
 
 
-template decltype(simd_add<float>) simd_add<float>;
-template decltype(simd_add<double>) simd_add<double>;
+template void
+simd_add<float>(const float*, const float*, float*, std::size_t);
+template void
+simd_add<double>(const double*, const double*, double*, std::size_t);
 
 
 template <typename T>
@@ -390,8 +394,10 @@ simd_div(const T* a, T value, T* out, std::size_t n)
 }
 
 
-template decltype(simd_div<float>) simd_div<float>;
-template decltype(simd_div<double>) simd_div<double>;
+template void
+simd_div<float>(const float*, float, float*, std::size_t);
+template void
+simd_div<double>(const double*, double, double*, std::size_t);
 
 
 template <typename T>
@@ -432,8 +438,10 @@ simd_square(T* a, std::size_t n)
 }
 
 
-template decltype(simd_square<float>) simd_square<float>;
-template decltype(simd_square<double>) simd_square<double>;
+template void
+simd_square<float>(float*, std::size_t);
+template void
+simd_square<double>(double*, std::size_t);
 
 
 template <typename T>
@@ -445,8 +453,10 @@ simd_dot(const T* a, const T* b, std::size_t n)
 }
 
 
-template decltype(simd_dot<float>) simd_dot<float>;
-template decltype(simd_dot<double>) simd_dot<double>;
+template float
+simd_dot<float>(const float*, const float*, std::size_t);
+template double
+simd_dot<double>(const double*, const double*, std::size_t);
 
 
 // The scale is taken by value, so that it cannot alias an element of the vectors.
@@ -459,8 +469,10 @@ simd_fma(T* y, const T* x, std::size_t n, T a)
 }
 
 
-template decltype(simd_fma<float>) simd_fma<float>;
-template decltype(simd_fma<double>) simd_fma<double>;
+template void
+simd_fma<float>(float*, const float*, std::size_t, float);
+template void
+simd_fma<double>(double*, const double*, std::size_t, double);
 
 
 template <typename T>
@@ -472,8 +484,10 @@ simd_lanes()
 }
 
 
-template decltype(simd_lanes<float>) simd_lanes<float>;
-template decltype(simd_lanes<double>) simd_lanes<double>;
+template std::size_t
+simd_lanes<float>();
+template std::size_t
+simd_lanes<double>();
 
 
 template <typename T>
@@ -493,8 +507,12 @@ simd_search_nearest(
 }
 
 
-template decltype(simd_search_nearest<float>) simd_search_nearest<float>;
-template decltype(simd_search_nearest<double>) simd_search_nearest<double>;
+// clang-format off
+template void
+simd_search_nearest<float>(const float*, std::size_t, const float*, const float*, std::size_t, std::size_t, std::uint32_t*);
+template void
+simd_search_nearest<double>(const double*, std::size_t, const double*, const double*, std::size_t, std::size_t, std::uint64_t*);
+// clang-format on
 
 
 } // namespace detail
