@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_WARN_DEPRECATED OFF)
+# The public interface has no export annotations, so on Windows, where a DLL exports nothing by
+# default, CMake exports all the symbols of the library. The variable has no effect elsewhere, and
+# it initializes the property of the targets created after it.
+set(CMAKE_WINDOWS_EXPORT_ALL_SYMBOLS ON)
 
 option(CENTROID_PARTITION_BUILD_TESTS "Build the unit tests" ON)
 option(CENTROID_PARTITION_BUILD_PYTHON "Build the Python extension" OFF)

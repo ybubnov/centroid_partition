@@ -1,0 +1,86 @@
+name: CXX Unit Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+  workflow_dispatch:
+
+concurrency:
+  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  unit-tests:
+    name: Unit tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: ubuntu-24.04-arm
+          - os: macos-15
+          - os: windows-latest
+
+    steps:
+      - name: Checkout source code
+        id: checkout
+        uses: actions/checkout@v7
+
+      # The dependencies of the library (Highway, oneTBB, Catch2) are installed by vcpkg during the
+      # configuration of the project. The manifest has no baseline, so the checkout defines the
+      # versions of the dependencies, and it is pinned to the same release as the wheels build.
+      - name: Check out vcpkg
+        id: checkout_vcpkg
+        uses: actions/checkout@v7
+        with:
+          repository: microsoft/vcpkg
+          ref: 2026.10.16
+          path: vcpkg
+          persist-credentials: false
+
+      - name: Install build tools on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config zip unzip
+
+      - name: Install build tools on macOS
+        if: runner.os == 'macOS'
+        run: brew install ninja pkgconf
+
+      - name: Bootstrap vcpkg
+        id: bootstrap_vcpkg
+        if: runner.os != 'Windows'
+        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - name: Bootstrap vcpkg on Windows
+        id: bootstrap_vcpkg_windows
+        if: runner.os == 'Windows'
+        run: .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      # Ninja runs the compiler as is, so the environment of the MSVC toolchain is set up first.
+      - name: Setup MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # The first configuration builds the dependencies from source, which takes a few minutes.
+      - name: Configure project
+        id: configure
+        env:
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          VCPKG_DISABLE_METRICS: 1
+        run: cmake --preset=default -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build project
+        id: build
+        run: cmake --build build
+
+      - name: Run unit tests
+        id: test
+        run: ctest --test-dir build --output-on-failure

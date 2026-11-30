@@ -155,13 +155,6 @@ To build a wheel, which is written into the ``dist`` directory, run:
 On macOS set ``MACOSX_DEPLOYMENT_TARGET`` to the oldest version of the system the wheel should
 support, otherwise the wheel is tagged with the version of the system it is built on.
 
-.. note::
-
-   If the configuration fails with the message *The Python extension requires the static Highway
-   library*, then CMake has found Highway installed in the system instead of the one built by
-   vcpkg. Check that ``CMAKE_TOOLCHAIN_FILE`` is set, and remove the stale build directory
-   ``build/cp312-abi3-*``, which remembers the location of the library.
-
 Building documentation
 ^^^^^^^^^^^^^^^^^^^^^^
 
