@@ -1,0 +1,93 @@
+name: Python Build Wheel
+
+on:
+  push:
+    tags:
+      - v*
+  workflow_dispatch:
+
+jobs:
+  build_wheels:
+    name: Build wheels on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-14
+          - os: windows-latest
+            # Static libraries for the release configuration, linked with the dynamic C runtime.
+            cmake_args: -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release
+
+    steps:
+      # The dependencies of the extension are installed by vcpkg during the configuration of the
+      # project. The manifest has no baseline, so the checkout defines the versions of the
+      # dependencies, and it is pinned to a release.
+      - name: Check out vcpkg
+        uses: actions/checkout@v7
+        with:
+          repository: microsoft/vcpkg
+          ref: 2026.10.16
+          path: vcpkg
+          persist-credentials: false
+
+      # cibuildwheel builds the wheels right on the runner of macOS and Windows, so vcpkg is
+      # bootstrapped here. On Linux it builds in a container, where the vcpkg of the runner cannot
+      # be used, so it is bootstrapped inside the container (see the variables below).
+      - name: Bootstrap vcpkg on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install pkgconf
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - name: Bootstrap vcpkg on Windows
+        if: runner.os == 'Windows'
+        run: .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Build wheels
+        uses: pypa/cibuildwheel@v4.3.5
+        env:
+          # macOS and Windows: vcpkg of the runner.
+          VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+          CMAKE_TOOLCHAIN_FILE: ${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
+          VCPKG_DISABLE_METRICS: 1
+          CMAKE_ARGS: ${{ matrix.cmake_args }}
+          # Linux: the checkout of the repository is available in the container as /project.
+          CIBW_BEFORE_ALL_LINUX: >-
+            yum install -y zip unzip pkgconfig &&
+            /project/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+          CIBW_ENVIRONMENT_LINUX: >-
+            VCPKG_ROOT=/project/vcpkg
+            CMAKE_TOOLCHAIN_FILE=/project/vcpkg/scripts/buildsystems/vcpkg.cmake
+            VCPKG_DISABLE_METRICS=1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          # Use a generated name, since upload-artifacts cannot upload files as is,
+          # and running jobs in matrix result in a artifact name clash.
+          name: python-wheels-${{ matrix.os }}
+          path: wheelhouse/*.whl
+          retention-days: 7
+
+  # upload_pypi:
+  #   needs: [build_wheels]
+  #   # A manual run only builds the wheels, they are published for the tags.
+  #   if: github.event_name == 'push'
+  #   runs-on: ubuntu-latest
+  #   environment:
+  #     name: pypi
+  #     url: https://pypi.org/p/centroid-partition
+  #   permissions:
+  #     id-token: write
+  #   steps:
+  #     - uses: actions/download-artifact@v4.1.8
+  #       with:
+  #         pattern: python-wheels-*
+  #         path: dist
+  #         merge-multiple: true
+
+  #     - uses: pypa/gh-action-pypi-publish@release/v1
+  #       with:
+  #         repository_url: https://test.pypi.org/legacy/

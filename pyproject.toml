@@ -78,6 +78,35 @@ testpaths = ["test"]
 addopts = ["--import-mode=importlib"]
 
 
+# Configuration for cibuildwheel, which builds the wheels of the package in CI.
+#
+# The extension uses the stable ABI (see wheel.py-api above), so one wheel built with CPython 3.12
+# works for every later version of Python, and only one wheel per platform and architecture is
+# built.
+#
+# To run cibuildwheel locally, point VCPKG_ROOT and CMAKE_TOOLCHAIN_FILE to a checkout of vcpkg.
+[tool.cibuildwheel]
+build = "cp312-* cp313-* cp314-* cp315-*"
+skip = "*-musllinux_*"
+
+# The wheel is tested with the Python tests of the repository, which need the test dependency group.
+test-groups = ["test"]
+test-command = "pytest {project}/test"
+
+# C++23 needs a recent compiler, which the manylinux_2_28 image provides.
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+manylinux-aarch64-image = "manylinux_2_28"
+
+# 11.0 is the oldest version of macOS with the support of arm64, raise it if the compiler reports
+# that a feature of the C++ library is unavailable for the deployment target.
+[tool.cibuildwheel.macos]
+environment = { MACOSX_DEPLOYMENT_TARGET = "11.0" }
+
+[tool.cibuildwheel.windows]
+archs = ["AMD64"]
+
+
 # Configuration for Ruff linting and automatic formatting tool.
 # See more in documentation for Ruff: https://docs.astral.sh/ruff/
 [tool.ruff]
