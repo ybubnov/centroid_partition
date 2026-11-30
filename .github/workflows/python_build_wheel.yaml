@@ -74,23 +74,23 @@ jobs:
           path: wheelhouse/*.whl
           retention-days: 7
 
-  # upload_pypi:
-  #   needs: [build_wheels]
-  #   # A manual run only builds the wheels, they are published for the tags.
-  #   if: github.event_name == 'push'
-  #   runs-on: ubuntu-latest
-  #   environment:
-  #     name: pypi
-  #     url: https://pypi.org/p/centroid-partition
-  #   permissions:
-  #     id-token: write
-  #   steps:
-  #     - uses: actions/download-artifact@v4.1.8
-  #       with:
-  #         pattern: python-wheels-*
-  #         path: dist
-  #         merge-multiple: true
+  upload_pypi:
+    needs: [build_wheels]
+    # A manual run only builds the wheels, they are published for the tags.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/centroid-partition
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4.1.8
+        with:
+          pattern: python-wheels-*
+          path: dist
+          merge-multiple: true
 
-  #     - uses: pypa/gh-action-pypi-publish@release/v1
-  #       with:
-  #         repository_url: https://test.pypi.org/legacy/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository_url: https://test.pypi.org/legacy/
