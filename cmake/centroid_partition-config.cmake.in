@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(TBB CONFIG)
+find_dependency(hwy CONFIG)
+
+include("${CMAKE_CURRENT_LIST_DIR}/centroid_partition-targets.cmake")
+
+check_required_components(centroid_partition)

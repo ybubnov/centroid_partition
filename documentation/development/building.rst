@@ -98,6 +98,9 @@ The build is configured by the following options:
    * - ``CENTROID_PARTITION_BUILD_PYTHON``
      - ``OFF``
      - Build the Python extension, the Python package build sets it.
+   * - ``BUILD_SHARED_LIBS``
+     - ``ON``
+     - Build the shared library, ``OFF`` builds the static one.
 
 Running C++ tests
 ^^^^^^^^^^^^^^^^^
@@ -107,6 +110,27 @@ The unit tests are the Catch2 executables, which are registered in CTest:
 .. code:: console
 
    $ ctest --test-dir build --output-on-failure
+
+Installing C++ library
+^^^^^^^^^^^^^^^^^^^^^^
+
+To install the library, its headers and the CMake package files, run:
+
+.. code:: console
+
+   $ cmake --install build --prefix <prefix>
+
+The installation consists of two components: ``cxx`` is the library with its headers and CMake
+files, and ``python`` is the Python extension. Both are installed by default, and the
+``--component`` option of ``cmake --install`` installs just one of them. The Python package build
+installs the ``python`` component only.
+
+A CMake project then finds the installed library, as long as it can find Highway and oneTBB too:
+
+.. code:: cmake
+
+   find_package(centroid_partition CONFIG REQUIRED)
+   target_link_libraries(main PRIVATE centroid_partition::centroid_partition)
 
 Building Python package
 ^^^^^^^^^^^^^^^^^^^^^^^
