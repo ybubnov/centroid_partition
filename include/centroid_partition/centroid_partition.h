@@ -20,6 +20,7 @@
 
 #include <centroid_partition/random.h>
 #include <centroid_partition/simd_math.h>
+#include <centroid_partition/simd_search.h>
 
 
 namespace centroid_partition {
@@ -184,21 +185,22 @@ round_up(std::size_t n, std::size_t multiple) noexcept
 /// for every centroid, so the centroids are ranked in the same order as by the distance, while the
 /// score itself is cheaper to compute.
 ///
-/// The matrix of the centroids is transposed, so that one SIMD vector holds a coordinate of
-/// consecutive centroids, and the bias of a centroid is its squared norm. The number of the
-/// centroids is padded up to the number of lanes of a vector, and the padded centroids have an
-/// infinite bias, so that they never rank first.
+/// The centroids are the rows of a row-major matrix, and the bias of a centroid is its squared
+/// norm.
 ///
 /// \tparam T Data type of the elements (float, double, etc.).
-template <typename T> class centroid_ranking_function {
+/// \tparam BlockSize The number of points, which are searched by a single call of the function.
+template <typename T, std::size_t BlockSize> class centroid_ranking_function {
 private:
     std::size_t _M_k;
     std::size_t _M_dim;
-    std::size_t _M_k_padded;
     simd_matrix<T> _M_centroids;
     simd_vector<T> _M_bias;
 
 public:
+    /// The number of points, which the function searches efficiently by a single call.
+    static constexpr std::size_t block_size = BlockSize;
+
     /// The \ref centroid_ranking_function constructor. The centroids are zero until they are set.
     ///
     /// \param k The number of centroids.
@@ -206,13 +208,10 @@ public:
     centroid_ranking_function(std::size_t k, std::size_t dim)
     : _M_k(k),
       _M_dim(dim),
-      _M_k_padded(round_up(k, simd_lanes<T>())),
-      _M_centroids(dim, _M_k_padded),
-      _M_bias(_M_k_padded)
+      _M_centroids(k, dim),
+      _M_bias(k)
     {
         assert(k > 0 && dim > 0);
-
-        _M_bias = std::numeric_limits<T>::infinity();
     }
 
     /// The number of centroids.
@@ -229,8 +228,8 @@ public:
         return _M_dim;
     }
 
-    /// Updates the parameters of the function from the centroids: writes the transposed centroids,
-    /// and computes their squared norms for the bias.
+    /// Updates the parameters of the function from the centroids: copies them, and computes their
+    /// squared norms for the bias.
     ///
     /// \param centroids The matrix of k x dim elements with the centroids in the rows.
     void
@@ -238,11 +237,7 @@ public:
     {
         assert(centroids.size0() == _M_k && centroids.size1() == _M_dim);
 
-        for (std::size_t t = 0; t < _M_dim; ++t) {
-            for (std::size_t j = 0; j < _M_k; ++j) {
-                _M_centroids[t, j] = centroids[j, t];
-            }
-        }
+        _M_centroids = centroids;
 
         simd_matrix<T>::dot(centroids, centroids, _M_bias);
     }
@@ -267,10 +262,7 @@ public:
         assert(points.size1() == _M_dim);
         assert(indices.size() == points.size0());
 
-        simd_search_nearest(
-            points.data(), points.size0(), _M_centroids.data(), _M_bias.data(), _M_k_padded, _M_dim,
-            indices.data()
-        );
+        simd_search_nearest(points, _M_centroids, _M_bias, indices);
     }
 };
 
@@ -291,10 +283,12 @@ public:
 ///
 /// \tparam T Data type of the elements (float, double, etc.).
 /// \tparam BlockSize The number of points, which are assigned to the centroids by a single call of
-///         the kernel.
-template <typename T, std::size_t BlockSize = 32> class centroid_partition_search {
+///         the kernel (see \ref centroid_ranking_function).
+template <typename T, std::size_t BlockSize = 256> class centroid_partition_search {
 private:
-    centroid_ranking_function<T> _M_ranking;
+    using ranking_type = centroid_ranking_function<T, BlockSize>;
+
+    ranking_type _M_ranking;
     std::size_t _M_workers;
     simd_matrix<T> _M_partial_counts;
     simd_matrix<T> _M_partial_sums;
@@ -353,7 +347,7 @@ public:
         // of the worker. The block is a multiple of the kernel block, and it is never empty.
         const std::size_t n = points.size0();
         const std::size_t share = std::max<std::size_t>(1, (n + _M_workers - 1) / _M_workers);
-        const std::size_t block_size = round_up(share, BlockSize);
+        const std::size_t block_size = round_up(share, ranking_type::block_size);
 
         // The workers, which do not get a block, are cleared as well, as the result is empty then.
         _M_partial_counts = T(0);
@@ -394,11 +388,12 @@ private:
         auto counts = _M_partial_counts[w];
         auto sums = _M_partial_sums.narrow(k * w, k);
 
-        std::array<integer_type_t<T>, BlockSize> idx;
+        constexpr std::size_t block = ranking_type::block_size;
+        std::array<integer_type_t<T>, block> idx;
         const std::size_t n = points.size0();
 
-        for (std::size_t start = 0; start < n; start += BlockSize) {
-            const std::size_t length = std::min(BlockSize, n - start);
+        for (std::size_t start = 0; start < n; start += block) {
+            const std::size_t length = std::min(block, n - start);
             const auto points_subset = points.narrow(start, length);
 
             simd_vector<integer_type_t<T>> block_indices(idx.data(), length);
@@ -434,9 +429,11 @@ private:
 /// \tparam T Data type of the elements (float or double).
 /// \tparam BlockSize The number of points, which are assigned to the centroids by a single call of
 ///         the kernel, and which make a block of the parallel search.
-template <std::floating_point T, std::size_t BlockSize = 32> class centroid_nearest_search {
+template <std::floating_point T, std::size_t BlockSize = 256> class centroid_nearest_search {
 private:
-    detail::centroid_ranking_function<T> _M_ranking;
+    using ranking_type = detail::centroid_ranking_function<T, BlockSize>;
+
+    ranking_type _M_ranking;
 
 public:
     /// The type of the elements of the points and of the centroids.
@@ -473,7 +470,7 @@ public:
         const detail::simd_matrix<T> points(const_cast<T*>(first), length / dim, dim);
 
         points.for_each_block(
-            BlockSize,
+            ranking_type::block_size,
             [&](std::size_t start, const detail::simd_matrix<T>& block) {
             detail::simd_vector<index_type> block_indices(indices + start, block.size0());
             _M_ranking(block, block_indices);
