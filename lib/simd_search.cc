@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // clang-format off
@@ -92,42 +93,92 @@ MulAddIf(V x, V c, V sum)
 }
 
 
-// The tile of the search is four points by Cols vectors of the centroids. The sums of the tile are
-// in the registers, so they cannot be in an array (the vectors of SVE are sizeless), and the
-// macros spell out the variables: the sum of the point r and the vector c is `sum_r_c`. The
-// vectors, which Cols excludes, are never loaded, and their sums are dropped by the compiler.
-#define CP_ROWS(F) F(0) F(1) F(2) F(3)
-#define CP_COLUMNS(F) F(0) F(1) F(2) F(3)
-#define CP_ROW_COLUMNS(F, r) F(r, 0) F(r, 1) F(r, 2) F(r, 3)
+// The tuples are not available for RVV with GCC older than 14, and with Clang older than 17
+// (HWY_HAVE_TUPLE).
+static_assert(HWY_HAVE_TUPLE);
 
-#define CP_ZERO(r, c) auto sum_##r##_##c = hn::Zero(d);
-#define CP_ZERO_ROW(r) CP_ROW_COLUMNS(CP_ZERO, r)
+// Loads the first Elements vectors of a panel row; the remaining slots are zero.
+template <std::size_t Elements, class D, typename T>
+HWY_INLINE hn::Vec4<D>
+LoadIf4(D d, const T* HWY_RESTRICT data, std::size_t lanes)
+{
+    return hn::Create4(
+        d,
+        LoadIf<(0 < Elements)>(d, data + 0 * lanes),
+        LoadIf<(1 < Elements)>(d, data + 1 * lanes),
+        LoadIf<(2 < Elements)>(d, data + 2 * lanes),
+        LoadIf<(3 < Elements)>(d, data + 3 * lanes)
+    );
+}
 
-#define CP_LOAD(c) const auto centers_##c = LoadIf<(c < Cols)>(d, row + (c) * lanes);
-#define CP_BROADCAST(r) const auto point_##r = hn::Set(d, x[r][t]);
-#define CP_MULADD(r, c)                                                                            \
-    sum_##r##_##c = MulAddIf<(c < Cols)>(point_##r, centers_##c, sum_##r##_##c);
-#define CP_MULADD_ROW(r)                                                                           \
-    CP_BROADCAST(r)                                                                                \
-    CP_ROW_COLUMNS(CP_MULADD, r)
+// c[i] += a * b[i] for the first Cols columns of one row of the tile.
+template <std::size_t Elements, class D, class V = hn::VFromD<D>>
+HWY_INLINE hn::Vec4<D>
+MulAddIf4(D d, V a, hn::Vec4<D> b, hn::Vec4<D> c)
+{
+    return hn::Create4(
+        d,
+        MulAddIf<(0 < Elements)>(a, hn::Get4<0>(b), hn::Get4<0>(c)),
+        MulAddIf<(1 < Elements)>(a, hn::Get4<1>(b), hn::Get4<1>(c)),
+        MulAddIf<(2 < Elements)>(a, hn::Get4<2>(b), hn::Get4<2>(c)),
+        MulAddIf<(3 < Elements)>(a, hn::Get4<3>(b), hn::Get4<3>(c))
+    );
+}
 
-// The score of a vector of centroids is the bias plus -2 times the dot product, and it is
-// compared with the best scores of the point, which are kept in the lanes of a vector.
-#define CP_KEEP(r, c)                                                                              \
-    if constexpr ((c) < Cols) {                                                                    \
-        const auto score = hn::MulAdd(minus_two, sum_##r##_##c, hn::LoadU(d, bias + (c) * lanes)); \
-        const auto ids = hn::Iota(di, static_cast<TI>(first + (c) * lanes));                       \
-        MergeArgMin(score, ids, best_##r, index_##r);                                               \
-    }
-#define CP_KEEP_ROW(r)                                                                             \
-    {                                                                                              \
-        auto best_##r = hn::LoadU(d, best + (r) * lanes);                                          \
-        auto index_##r = hn::LoadU(di, index + (r) * lanes);                                       \
-        CP_ROW_COLUMNS(CP_KEEP, r)                                                                 \
-        hn::StoreU(best_##r, d, best + (r) * lanes);                                               \
-        hn::StoreU(index_##r, di, index + (r) * lanes);                                            \
-    }
+// Merges the scores of column C of one row into the best scores of its point.
+template <
+    std::size_t C,
+    class D,
+    class DI,
+    typename T,
+    typename TI,
+    class V = hn::VFromD<D>,
+    class VI = hn::VFromD<DI>>
+HWY_INLINE void
+MergeArgMinIf(
+    D d,
+    DI di,
+    hn::Vec4<D> sum,
+    const T* HWY_RESTRICT bias,
+    std::size_t first,
+    std::size_t lanes,
+    V& best,
+    VI& index
+)
+{
+    const auto score =
+        hn::MulAdd(hn::Set(d, T(-2)), hn::Get4<C>(sum), hn::LoadU(d, bias + C * lanes));
+    const auto ids = hn::Iota(di, static_cast<TI>(first + C * lanes));
+    MergeArgMin(score, ids, best, index);
+}
 
+template <class D, class DI, typename T, typename TI, std::size_t... C>
+HWY_INLINE void
+KeepRowImpl(D d, DI di, hn::Vec4<D> sum, const T* HWY_RESTRICT bias, std::size_t first, std::size_t lanes, T* HWY_RESTRICT best, TI* HWY_RESTRICT index, std::index_sequence<C...>)
+{
+    auto best_v = hn::LoadU(d, best);
+    auto index_v = hn::LoadU(di, index);
+    (MergeArgMinIf<C, D, DI, T, TI>(d, di, sum, bias, first, lanes, best_v, index_v), ...);
+    hn::StoreU(best_v, d, best);
+    hn::StoreU(index_v, di, index);
+}
+
+// Updates the best scores of one point with the scores of the first elements.
+template <std::size_t Elements, class D, class DI, typename T, typename TI>
+HWY_INLINE void
+KeepRow(
+    D d,
+    DI di,
+    hn::Vec4<D> sum,
+    const T* HWY_RESTRICT bias,
+    std::size_t first,
+    std::size_t lanes,
+    T* HWY_RESTRICT best,
+    TI* HWY_RESTRICT index
+)
+{
+    KeepRowImpl(d, di, sum, bias, first, lanes, best, index, std::make_index_sequence<Elements>{});
+}
 
 // Updates the best scores of four points with the scores of Cols vectors of the centroids of a
 // panel.
@@ -139,7 +190,7 @@ MulAddIf(V x, V c, V sum)
 // \param first The index of the first of the centroids.
 // \param best The best scores of the points, a vector per point, which the tile updates.
 // \param index The indices of the centroids with the best scores.
-template <std::size_t Cols, typename T, typename TI>
+template <std::size_t Elements, typename T, typename TI>
 HWY_INLINE void
 SearchTile(
     const T* const* x,
@@ -152,35 +203,33 @@ SearchTile(
     TI* HWY_RESTRICT index
 )
 {
+    static_assert(Elements >= 1 && Elements <= 4);
+
     const hn::ScalableTag<T> d;
     const hn::RebindToSigned<decltype(d)> di;
     static_assert(std::is_same_v<TI, hn::TFromD<decltype(di)>>);
 
     const std::size_t lanes = hn::Lanes(d);
-    const auto minus_two = hn::Set(d, T(-2));
+    const auto zero = hn::Zero(d);
 
-    CP_ROWS(CP_ZERO_ROW)
+    auto sum0 = hn::Create4(d, zero, zero, zero, zero);
+    auto sum1 = sum0;
+    auto sum2 = sum0;
+    auto sum3 = sum0;
 
     for (std::size_t t = 0; t < dim; ++t) {
-        const T* row = panel + t * stride;
-        CP_COLUMNS(CP_LOAD)
-        CP_ROWS(CP_MULADD_ROW)
+        const auto centers = LoadIf4<Elements>(d, panel + t * stride, lanes);
+        sum0 = MulAddIf4<Elements>(d, hn::Set(d, x[0][t]), centers, sum0);
+        sum1 = MulAddIf4<Elements>(d, hn::Set(d, x[1][t]), centers, sum1);
+        sum2 = MulAddIf4<Elements>(d, hn::Set(d, x[2][t]), centers, sum2);
+        sum3 = MulAddIf4<Elements>(d, hn::Set(d, x[3][t]), centers, sum3);
     }
 
-    CP_ROWS(CP_KEEP_ROW)
+    KeepRow<Elements>(d, di, sum0, bias, first, lanes, best + 0 * lanes, index + 0 * lanes);
+    KeepRow<Elements>(d, di, sum1, bias, first, lanes, best + 1 * lanes, index + 1 * lanes);
+    KeepRow<Elements>(d, di, sum2, bias, first, lanes, best + 2 * lanes, index + 2 * lanes);
+    KeepRow<Elements>(d, di, sum3, bias, first, lanes, best + 3 * lanes, index + 3 * lanes);
 }
-
-#undef CP_ROWS
-#undef CP_COLUMNS
-#undef CP_ROW_COLUMNS
-#undef CP_ZERO
-#undef CP_ZERO_ROW
-#undef CP_LOAD
-#undef CP_BROADCAST
-#undef CP_MULADD
-#undef CP_MULADD_ROW
-#undef CP_KEEP
-#undef CP_KEEP_ROW
 
 
 // The buffers of a thread, which are allocated once and reused by the next calls of the search.
@@ -221,6 +270,7 @@ TransposeBlock(
     hn::StoreU(hn::ConcatUpperUpper(d, ce_upper, ab_upper), d, out + 3 * width);
 }
 
+
 // The block of 2 centroids by 2 coordinates (for the vectors of 128 bits of double).
 template <typename T>
 HWY_INLINE void
@@ -236,9 +286,23 @@ TransposeBlock(
 }
 
 
-// Packs the centroids into a panel of \p width columns, so that the coordinate t of the centroid j
-// is at panel[t * width + j], and the coordinates of a panel are contiguous (it is the transposed
-// matrix of the centroids).
+// Copies \p count numbers into a buffer of \p width numbers, and sets the numbers after the last
+// copied one to \p fill. It is the bias of a panel, which the tiles read one vector at a time: the
+// bias of the columns after the last centroid is infinite, so that they never rank first.
+template <typename T>
+void
+CopyPadded(
+    const T* HWY_RESTRICT src, std::size_t count, std::size_t width, T fill, T* HWY_RESTRICT dst
+)
+{
+    std::copy_n(src, count, dst);
+    std::fill(dst + count, dst + width, fill);
+}
+
+
+// Copies the centroids transposed into a panel of \p width columns, so that the coordinate t of the
+// centroid j is at panel[t * width + j], and the coordinates of a panel are contiguous (it is the
+// transposed matrix of the centroids).
 //
 // For example, in case of 8 centroids, with dim = 5
 //
@@ -262,20 +326,19 @@ TransposeBlock(
 //  t=4:       c0[4]  c1[4]  c2[4]  c3[4] | c4[4]  c5[4]  c6[4]  c7[4]
 //              \_____ pass j=0 ________/    \_____ pass j=4 ________/
 //
-// The columns after the last centroid are zero, and their bias is infinite, so that they never
-// rank first.
+// The columns after the last centroid are set to \p fill (zero, and their bias is infinite, see
+// CopyPadded), so that they never rank first.
 //
 // Count is different from width only when the length of centroids is not width-aligned.
 template <typename T>
 void
-PackPanel(
-    const T* HWY_RESTRICT centroids,
-    const T* HWY_RESTRICT bias,
+CopyPaddedTransposed(
+    const T* HWY_RESTRICT src,
     std::size_t count,
     std::size_t width,
     std::size_t dim,
-    T* HWY_RESTRICT panel,
-    T* HWY_RESTRICT panel_bias
+    T fill,
+    T* HWY_RESTRICT dst
 )
 {
     constexpr std::size_t N = 16 / sizeof(T);
@@ -285,34 +348,31 @@ PackPanel(
     for (; j + N <= count; j += N) {
         const T* r[N];
         for (std::size_t i = 0; i < N; ++i) {
-            r[i] = centroids + (j + i) * dim;
+            r[i] = src + (j + i) * dim;
         }
         std::size_t t = 0;
         for (; t + N <= dim; t += N) {
-            TransposeBlock(d, r, t, panel + t * width + j, width);
+            TransposeBlock(d, r, t, dst + t * width + j, width);
         }
         // The coordinates after the last full block.
         for (; t < dim; ++t) {
             for (std::size_t i = 0; i < N; ++i) {
-                panel[t * width + j + i] = r[i][t];
+                dst[t * width + j + i] = r[i][t];
             }
         }
     }
 
     // The centroids after the last full block.
     for (; j < count; ++j) {
-        const T* row = centroids + j * dim;
+        const T* row = src + j * dim;
         for (std::size_t t = 0; t < dim; ++t) {
-            panel[t * width + j] = row[t];
+            dst[t * width + j] = row[t];
         }
     }
-    std::copy_n(bias, count, panel_bias);
-
     if (count < width) {
         for (std::size_t t = 0; t < dim; ++t) {
-            std::fill(panel + t * width + count, panel + (t + 1) * width, T(0));
+            std::fill(dst + t * width + count, dst + (t + 1) * width, fill);
         }
-        std::fill(panel_bias + count, panel_bias + width, std::numeric_limits<T>::infinity());
     }
 }
 
@@ -378,15 +438,17 @@ SearchNearest(
     T* HWY_RESTRICT best = buffers.best.data();
     TI* HWY_RESTRICT index = buffers.index.data();
 
-    const auto infinity = hn::Set(d, std::numeric_limits<T>::infinity());
+    const T infinity = std::numeric_limits<T>::infinity();
+    const auto infinity_vec = hn::Set(d, infinity);
     for (std::size_t r = 0; r < rows; ++r) {
-        hn::StoreU(infinity, d, best + r * lanes);
+        hn::StoreU(infinity_vec, d, best + r * lanes);
         hn::StoreU(hn::Zero(di), di, index + r * lanes);
     }
 
     for (std::size_t j = 0; j < k; j += width) {
         const std::size_t count = std::min(width, k - j);
-        PackPanel(centroids + j * dim, bias + j, count, width, dim, panel, panel_bias);
+        CopyPaddedTransposed(centroids + j * dim, count, width, dim, T(0), panel);
+        CopyPadded(bias + j, count, width, infinity, panel_bias);
 
         for (std::size_t c = 0; c < traits::vectors_per_panel; c += traits::vectors_per_tile) {
             const std::size_t offset = c * lanes;
@@ -405,8 +467,14 @@ SearchNearest(
                 }
 
                 SearchTile<traits::vectors_per_tile>(
-                    x, panel + offset, width, panel_bias + offset, j + offset, dim,
-                    best + r * lanes, index + r * lanes
+                    x,
+                    panel + offset,
+                    width,
+                    panel_bias + offset,
+                    j + offset,
+                    dim,
+                    best + r * lanes,
+                    index + r * lanes
                 );
             }
         }
@@ -446,8 +514,13 @@ simd_search_nearest(
 
     HWY_EXPORT_T(dispatch_search_nearest, SearchNearest<T>);
     HWY_DYNAMIC_DISPATCH_T(dispatch_search_nearest)(
-        points.data(), points.size0(), centers.data(), bias.data(), centers.size0(),
-        centers.size1(), out.data()
+        points.data(),
+        points.size0(),
+        centers.data(),
+        bias.data(),
+        centers.size0(),
+        centers.size1(),
+        out.data()
     );
 }
 
