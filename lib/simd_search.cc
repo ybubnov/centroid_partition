@@ -13,7 +13,6 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 // clang-format off
@@ -38,19 +37,19 @@ namespace hn = hwy::HWY_NAMESPACE;
 // compiled for). The template is the default for the targets with 16 vector registers (AVX2 and
 // older), and the specializations below are for the targets with 32 of them.
 //
-// A tile is four points by vectors_per_tile vectors of centroids: the tile of 4 x 4 vectors needs
-// 16 sums, 4 vectors of centroids, and a broadcast point, so it needs 32 vector registers. With 16
-// of them it would spill the registers, and the tile is 4 x 2. A panel holds lanes *
-// vectors_per_panel centroids, and it is a whole number of tiles.
+// A tile is four points by simdvectors_per_tile vectors of centroids: the tile of 4 x 4 vectors
+// needs 16 sums, 4 vectors of centroids, and a broadcast point, so it needs 32 vector registers.
+// With 16 of them it would spill the registers, and the tile is 4 x 2. A panel holds lanes *
+// simdvectors_per_panel centroids, and it is a whole number of tiles.
 template <std::int64_t Target> struct search_traits {
-    static constexpr std::size_t vectors_per_tile = 2;
-    static constexpr std::size_t vectors_per_panel = 4;
+    static constexpr std::size_t simdvectors_per_tile = 2;
+    static constexpr std::size_t simdvectors_per_panel = 4;
 };
 
 // The parameters of the targets with 32 vector registers.
 struct search_traits_32_registers {
-    static constexpr std::size_t vectors_per_tile = 4;
-    static constexpr std::size_t vectors_per_panel = 4;
+    static constexpr std::size_t simdvectors_per_tile = 4;
+    static constexpr std::size_t simdvectors_per_panel = 4;
 };
 
 // The targets of x86 with AVX-512 (the better a target, the lower its value).
@@ -66,7 +65,7 @@ struct search_traits<Target> : search_traits_32_registers {};
 // The parameters for the instruction set, which the code is compiled for.
 using traits = search_traits<HWY_TARGET>;
 
-static_assert(traits::vectors_per_panel % traits::vectors_per_tile == 0);
+static_assert(traits::simdvectors_per_panel % traits::simdvectors_per_tile == 0);
 
 
 template <bool Enabled, class D, typename T>
@@ -100,8 +99,10 @@ static_assert(HWY_HAVE_TUPLE);
 // Loads the first Elements vectors of a panel row; the remaining slots are zero.
 template <std::size_t Elements, class D, typename T>
 HWY_INLINE hn::Vec4<D>
-LoadIf4(D d, const T* HWY_RESTRICT data, std::size_t lanes)
+LoadIf4(D d, const T* HWY_RESTRICT data)
 {
+    const std::size_t lanes = hn::Lanes(d);
+
     return hn::Create4(
         d,
         LoadIf<(0 < Elements)>(d, data + 0 * lanes),
@@ -125,91 +126,32 @@ MulAddIf4(D d, V a, hn::Vec4<D> b, hn::Vec4<D> c)
     );
 }
 
-// Merges the scores of column C of one row into the best scores of its point.
-template <
-    std::size_t C,
-    class D,
-    class DI,
-    typename T,
-    typename TI,
-    class V = hn::VFromD<D>,
-    class VI = hn::VFromD<DI>>
-HWY_INLINE void
-MergeArgMinIf(
-    D d,
-    DI di,
-    hn::Vec4<D> sum,
-    const T* HWY_RESTRICT bias,
-    std::size_t first,
-    std::size_t lanes,
-    V& best,
-    VI& index
-)
-{
-    const auto score =
-        hn::MulAdd(hn::Set(d, T(-2)), hn::Get4<C>(sum), hn::LoadU(d, bias + C * lanes));
-    const auto ids = hn::Iota(di, static_cast<TI>(first + C * lanes));
-    MinByKey(best, index, score, ids, best, index);
-}
-
-template <class D, class DI, typename T, typename TI, std::size_t... C>
-HWY_INLINE void
-KeepRowImpl(D d, DI di, hn::Vec4<D> sum, const T* HWY_RESTRICT bias, std::size_t first, std::size_t lanes, T* HWY_RESTRICT best, TI* HWY_RESTRICT index, std::index_sequence<C...>)
-{
-    auto best_v = hn::LoadU(d, best);
-    auto index_v = hn::LoadU(di, index);
-    (MergeArgMinIf<C, D, DI, T, TI>(d, di, sum, bias, first, lanes, best_v, index_v), ...);
-    hn::StoreU(best_v, d, best);
-    hn::StoreU(index_v, di, index);
-}
-
-// Updates the best scores of one point with the scores of the first elements.
-template <std::size_t Elements, class D, class DI, typename T, typename TI>
-HWY_INLINE void
-KeepRow(
-    D d,
-    DI di,
-    hn::Vec4<D> sum,
-    const T* HWY_RESTRICT bias,
-    std::size_t first,
-    std::size_t lanes,
-    T* HWY_RESTRICT best,
-    TI* HWY_RESTRICT index
-)
-{
-    KeepRowImpl(d, di, sum, bias, first, lanes, best, index, std::make_index_sequence<Elements>{});
-}
-
-// Updates the best scores of four points with the scores of Cols vectors of the centroids of a
-// panel.
+// The scores of four points for the first Elements vectors of the centroids of a panel: the score
+// of a centroid is its bias minus two times the dot product with the point. The scores of the point
+// r are the tuple scoresR, a vector of the scores of Lanes consecutive centroids per column.
 //
 // \param x The four points.
 // \param panel The coordinates of the first of the centroids, a row per coordinate of \p stride
 //        elements, as in a panel.
 // \param bias The squared norms of the centroids.
-// \param first The index of the first of the centroids.
-// \param best The best scores of the points, a vector per point, which the tile updates.
-// \param index The indices of the centroids with the best scores.
-template <std::size_t Elements, typename T, typename TI>
+// \param dim The dimensionality of the points.
+template <std::size_t Elements, class D, typename T>
 HWY_INLINE void
-SearchTile(
+Score4x4(
+    D d,
     const T* const* x,
     const T* HWY_RESTRICT panel,
     std::size_t stride,
     const T* HWY_RESTRICT bias,
-    std::size_t first,
     std::size_t dim,
-    T* HWY_RESTRICT best,
-    TI* HWY_RESTRICT index
+    hn::Vec4<D>& scores0,
+    hn::Vec4<D>& scores1,
+    hn::Vec4<D>& scores2,
+    hn::Vec4<D>& scores3
 )
 {
     static_assert(Elements >= 1 && Elements <= 4);
 
-    const hn::ScalableTag<T> d;
-    const hn::RebindToSigned<decltype(d)> di;
-    static_assert(std::is_same_v<TI, hn::TFromD<decltype(di)>>);
-
-    const std::size_t lanes = hn::Lanes(d);
     const auto zero = hn::Zero(d);
 
     auto sum0 = hn::Create4(d, zero, zero, zero, zero);
@@ -218,17 +160,20 @@ SearchTile(
     auto sum3 = sum0;
 
     for (std::size_t t = 0; t < dim; ++t) {
-        const auto centers = LoadIf4<Elements>(d, panel + t * stride, lanes);
+        const auto centers = LoadIf4<Elements>(d, panel + t * stride);
         sum0 = MulAddIf4<Elements>(d, hn::Set(d, x[0][t]), centers, sum0);
         sum1 = MulAddIf4<Elements>(d, hn::Set(d, x[1][t]), centers, sum1);
         sum2 = MulAddIf4<Elements>(d, hn::Set(d, x[2][t]), centers, sum2);
         sum3 = MulAddIf4<Elements>(d, hn::Set(d, x[3][t]), centers, sum3);
     }
 
-    KeepRow<Elements>(d, di, sum0, bias, first, lanes, best + 0 * lanes, index + 0 * lanes);
-    KeepRow<Elements>(d, di, sum1, bias, first, lanes, best + 1 * lanes, index + 1 * lanes);
-    KeepRow<Elements>(d, di, sum2, bias, first, lanes, best + 2 * lanes, index + 2 * lanes);
-    KeepRow<Elements>(d, di, sum3, bias, first, lanes, best + 3 * lanes, index + 3 * lanes);
+    const auto biases = LoadIf4<Elements>(d, bias);
+    const auto minus_two = hn::Set(d, T(-2));
+
+    scores0 = MulAddIf4<Elements>(d, minus_two, sum0, biases);
+    scores1 = MulAddIf4<Elements>(d, minus_two, sum1, biases);
+    scores2 = MulAddIf4<Elements>(d, minus_two, sum2, biases);
+    scores3 = MulAddIf4<Elements>(d, minus_two, sum3, biases);
 }
 
 
@@ -384,8 +329,8 @@ CopyPaddedTransposed(
 // since ||x||^2 is the same for every centroid. The scores of consecutive centroids are computed
 // in the lanes of a vector, so the centroids are packed in the panels, where the coordinates of
 // the centroids of a panel are contiguous. The centroids are the rows of a row-major matrix, and a
-// panel is packed from them right before it is used (the panel is lanes * traits::vectors_per_panel
-// centroids wide).
+// panel is packed from them right before it is used (the panel is
+// lanes * traits::simdvectors_per_panel centroids wide).
 //
 // The points are one block of the caller (see simd_search_nearest), and a panel is packed once for
 // them: it stays in the cache for all the points, while the tiles of four points by a few vectors
@@ -418,7 +363,7 @@ SearchNearest(
     using TI = hn::TFromD<decltype(di)>;
 
     const std::size_t lanes = hn::Lanes(d);
-    const std::size_t width = traits::vectors_per_panel * lanes;
+    const std::size_t width = traits::simdvectors_per_panel * lanes;
 
     // The tiles are four points high, and the points after the last one are the repeats of it (see
     // below), so the buffers have the rows for them.
@@ -442,6 +387,17 @@ SearchNearest(
     T* HWY_RESTRICT best = buffers.best.data();
     TI* HWY_RESTRICT index = buffers.index.data();
 
+    // The columns of a tile: the vectors of the centroids, which a tile is as wide as.
+    constexpr std::size_t Elements = traits::simdvectors_per_tile;
+
+    // The scores of the four points of a tile, which Score4x4 overwrites. They are initialized,
+    // since the default constructors of the tuples are not inlined for the target.
+    const auto zero = hn::Zero(d);
+    auto scores0 = hn::Create4(d, zero, zero, zero, zero);
+    auto scores1 = scores0;
+    auto scores2 = scores0;
+    auto scores3 = scores0;
+
     const T infinity = std::numeric_limits<T>::infinity();
     const auto infinity_vec = hn::Set(d, infinity);
     for (std::size_t r = 0; r < rows; ++r) {
@@ -454,13 +410,16 @@ SearchNearest(
         CopyPaddedTransposed(centroids.data() + j * dim, count, width, dim, T(0), panel);
         CopyPadded(bias.data() + j, count, width, infinity, panel_bias);
 
-        for (std::size_t c = 0; c < traits::vectors_per_panel; c += traits::vectors_per_tile) {
+        for (std::size_t c = 0; c < traits::simdvectors_per_panel; c += Elements) {
             const std::size_t offset = c * lanes;
 
             // The vectors after the last centroid have nothing to search in.
             if (offset >= count) {
                 break;
             }
+
+            // The indices of the centroids of the columns of the tile depend on the column only.
+            const auto ids = Iota4(di, static_cast<TI>(j + offset));
 
             for (std::size_t r = 0; r < n; r += 4) {
                 // The points after the last one are the repeats of it, and their results are not
@@ -470,13 +429,26 @@ SearchNearest(
                     x[i] = points.data() + std::min(r + i, n - 1) * dim;
                 }
 
-                SearchTile<traits::vectors_per_tile>(
+                Score4x4<Elements>(
+                    d,
                     x,
                     panel + offset,
                     width,
                     panel_bias + offset,
-                    j + offset,
                     dim,
+                    scores0,
+                    scores1,
+                    scores2,
+                    scores3
+                );
+                MinByKey4x4<Elements>(
+                    d,
+                    di,
+                    scores0,
+                    scores1,
+                    scores2,
+                    scores3,
+                    ids,
                     best + r * lanes,
                     index + r * lanes
                 );

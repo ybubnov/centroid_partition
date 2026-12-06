@@ -2,11 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Yakau Bubnou
 // SPDX-FileType: SOURCE
 
-// The Highway helpers, which reduce the scores of the centroids to the lowest one (the arg-min) and
-// the index of the centroid, which has it. The header is included once per target by the sources,
-// which are compiled for every target (the guard is toggled for every target, see the
-// documentation of Highway).
-
 #if defined(CENTROID_PARTITION_HWY_REDUCE_INL_H_) == defined(HWY_TARGET_TOGGLE)
 #ifdef CENTROID_PARTITION_HWY_REDUCE_INL_H_
 #undef CENTROID_PARTITION_HWY_REDUCE_INL_H_
@@ -62,6 +57,95 @@ MinByKey(V key_a, VV value_a, V key_b, VV value_b, V& key, VV& value)
 }
 
 
+// The four vectors of Iota that follow each other: the indices first, first + 1, ... of the lanes
+// of the four vectors in a row.
+template <class DI>
+HWY_INLINE hn::Vec4<DI>
+Iota4(DI di, hn::TFromD<DI> first)
+{
+    const auto lanes = static_cast<hn::TFromD<DI>>(hn::Lanes(di));
+
+    return hn::Create4(
+        di,
+        hn::Iota(di, first),
+        hn::Iota(di, first + lanes),
+        hn::Iota(di, first + 2 * lanes),
+        hn::Iota(di, first + 3 * lanes)
+    );
+}
+
+
+// The same as MinByKey for the first N elements of the tuples of the keys and of the values: the
+// pair (key, value) is the first candidate, so it is kept for equal keys, and then the elements
+// 0, 1, ... N - 1 follow, each of which replaces the pair only if its key is strictly lower.
+template <std::size_t N, class D, class DI, class V = hn::VFromD<D>, class VI = hn::VFromD<DI>>
+HWY_INLINE void
+MinByKey4(D, DI, hn::Vec4<D> keys, hn::Vec4<DI> values, V& key, VI& value)
+{
+    static_assert(N >= 1 && N <= 4);
+
+    MinByKey(key, value, hn::Get4<0>(keys), hn::Get4<0>(values), key, value);
+    if constexpr (N > 1) {
+        MinByKey(key, value, hn::Get4<1>(keys), hn::Get4<1>(values), key, value);
+    }
+    if constexpr (N > 2) {
+        MinByKey(key, value, hn::Get4<2>(keys), hn::Get4<2>(values), key, value);
+    }
+    if constexpr (N > 3) {
+        MinByKey(key, value, hn::Get4<3>(keys), hn::Get4<3>(values), key, value);
+    }
+}
+
+
+// The same as above, with the accumulator in memory: key_inout and value_inout are vectors of Lanes
+// elements, which are loaded, merged with the elements of the tuples, and stored back.
+template <std::size_t N, class D, class DI, typename T, typename TI>
+HWY_INLINE void
+MinByKey4(
+    D d,
+    DI di,
+    hn::Vec4<D> keys,
+    hn::Vec4<DI> values,
+    T* HWY_RESTRICT key_inout,
+    TI* HWY_RESTRICT value_inout
+)
+{
+    auto key = hn::LoadU(d, key_inout);
+    auto value = hn::LoadU(di, value_inout);
+
+    MinByKey4<N>(d, di, keys, values, key, value);
+
+    hn::StoreU(key, d, key_inout);
+    hn::StoreU(value, di, value_inout);
+}
+
+
+// MinByKey4 for four rows: the tuples keys0 ... keys3 are merged, each with the same tuple of
+// values, into the four accumulators in memory: the row r is the vectors of Lanes elements at
+// key_inout + r * Lanes and value_inout + r * Lanes.
+template <std::size_t N, class D, class DI, typename T, typename TI>
+HWY_INLINE void
+MinByKey4x4(
+    D d,
+    DI di,
+    hn::Vec4<D> keys0,
+    hn::Vec4<D> keys1,
+    hn::Vec4<D> keys2,
+    hn::Vec4<D> keys3,
+    hn::Vec4<DI> values,
+    T* HWY_RESTRICT key_inout,
+    TI* HWY_RESTRICT value_inout
+)
+{
+    const std::size_t lanes = hn::Lanes(d);
+
+    MinByKey4<N>(d, di, keys0, values, key_inout + 0 * lanes, value_inout + 0 * lanes);
+    MinByKey4<N>(d, di, keys1, values, key_inout + 1 * lanes, value_inout + 1 * lanes);
+    MinByKey4<N>(d, di, keys2, values, key_inout + 2 * lanes, value_inout + 2 * lanes);
+    MinByKey4<N>(d, di, keys3, values, key_inout + 3 * lanes, value_inout + 3 * lanes);
+}
+
+
 // Returns the position of the first lowest element of in[0, count), and sets min to the element.
 // For an empty array it returns zero, and min is infinity. The elements must not be NaN.
 template <class D, typename T = hn::TFromD<D>>
@@ -102,5 +186,6 @@ ReduceArgMin(D d, const T* HWY_RESTRICT in, std::size_t count, T& min)
 } // namespace HWY_NAMESPACE
 } // namespace centroid_partition
 HWY_AFTER_NAMESPACE();
+
 
 #endif // CENTROID_PARTITION_HWY_REDUCE_INL_H_
