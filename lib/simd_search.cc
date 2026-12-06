@@ -149,7 +149,7 @@ MergeArgMinIf(
     const auto score =
         hn::MulAdd(hn::Set(d, T(-2)), hn::Get4<C>(sum), hn::LoadU(d, bias + C * lanes));
     const auto ids = hn::Iota(di, static_cast<TI>(first + C * lanes));
-    MergeArgMin(score, ids, best, index);
+    MinByKey(best, index, score, ids, best, index);
 }
 
 template <class D, class DI, typename T, typename TI, std::size_t... C>
@@ -394,17 +394,21 @@ CopyPaddedTransposed(
 template <typename T>
 void
 SearchNearest(
-    const T* HWY_RESTRICT points,
-    std::size_t n,
-    const T* HWY_RESTRICT centroids,
-    const T* HWY_RESTRICT bias,
-    std::size_t k,
-    std::size_t dim,
-    detail::integer_type_t<T>* HWY_RESTRICT out
+    const detail::simd_matrix<T>& points,
+    const detail::simd_matrix<T>& centroids,
+    const detail::simd_vector<T>& bias,
+    detail::simd_vector<detail::integer_type_t<T>>& out
 )
 {
     using index_t = detail::integer_type_t<T>;
 
+    assert(points.size1() == centroids.size1());
+    assert(bias.size() == centroids.size0());
+    assert(out.size() == points.size0());
+
+    const std::size_t n = points.size0();
+    const std::size_t dim = points.size1();
+    const std::size_t k = centroids.size0();
     if (n == 0 || k == 0) {
         return;
     }
@@ -447,8 +451,8 @@ SearchNearest(
 
     for (std::size_t j = 0; j < k; j += width) {
         const std::size_t count = std::min(width, k - j);
-        CopyPaddedTransposed(centroids + j * dim, count, width, dim, T(0), panel);
-        CopyPadded(bias + j, count, width, infinity, panel_bias);
+        CopyPaddedTransposed(centroids.data() + j * dim, count, width, dim, T(0), panel);
+        CopyPadded(bias.data() + j, count, width, infinity, panel_bias);
 
         for (std::size_t c = 0; c < traits::vectors_per_panel; c += traits::vectors_per_tile) {
             const std::size_t offset = c * lanes;
@@ -463,7 +467,7 @@ SearchNearest(
                 // read: the buffers have the space for them.
                 const T* x[4];
                 for (std::size_t i = 0; i < 4; ++i) {
-                    x[i] = points + std::min(r + i, n - 1) * dim;
+                    x[i] = points.data() + std::min(r + i, n - 1) * dim;
                 }
 
                 SearchTile<traits::vectors_per_tile>(
@@ -481,9 +485,9 @@ SearchNearest(
     }
 
     for (std::size_t r = 0; r < n; ++r) {
-        out[r] = static_cast<index_t>(
-            ReduceArgMin(hn::LoadU(d, best + r * lanes), hn::LoadU(di, index + r * lanes))
-        );
+        auto scores = hn::LoadU(d, best + r * lanes);
+        auto indices = hn::LoadU(di, index + r * lanes);
+        out[r] = index_t(ReduceArgMin(scores, indices));
     }
 }
 
@@ -503,25 +507,13 @@ template <typename T>
 void
 simd_search_nearest(
     const simd_matrix<T>& points,
-    const simd_matrix<T>& centers,
+    const simd_matrix<T>& centroids,
     const simd_vector<T>& bias,
     simd_vector<integer_type_t<T>>& out
 )
 {
-    assert(points.size1() == centers.size1());
-    assert(bias.size() == centers.size0());
-    assert(out.size() == points.size0());
-
     HWY_EXPORT_T(dispatch_search_nearest, SearchNearest<T>);
-    HWY_DYNAMIC_DISPATCH_T(dispatch_search_nearest)(
-        points.data(),
-        points.size0(),
-        centers.data(),
-        bias.data(),
-        centers.size0(),
-        centers.size1(),
-        out.data()
-    );
+    HWY_DYNAMIC_DISPATCH_T(dispatch_search_nearest)(points, centroids, bias, out);
 }
 
 

@@ -162,7 +162,9 @@ fit(matrix<T> points,
         // The indices are the non-negative numbers of the width of the labels, so they are
         // written through the unsigned type of the same width.
         clustering(
-            points.data(), points.data() + n * dim, reinterpret_cast<index_type*>(labels.get()),
+            points.data(),
+            points.data() + n * dim,
+            reinterpret_cast<index_type*>(labels.get()),
             centroids.get()
         );
     }
@@ -202,7 +204,9 @@ predict(matrix<T> points, matrix<T> centroids)
 
         search_type nearest_search(k, dim, centroids.data());
         nearest_search(
-            points.data(), points.data() + n * dim, reinterpret_cast<index_type*>(labels.get())
+            points.data(),
+            points.data() + n * dim,
+            reinterpret_cast<index_type*>(labels.get())
         );
     }
 
