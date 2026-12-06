@@ -412,7 +412,6 @@ SearchNearest(
 
         for (std::size_t c = 0; c < traits::simdvectors_per_panel; c += Elements) {
             const std::size_t offset = c * lanes;
-
             // The vectors after the last centroid have nothing to search in.
             if (offset >= count) {
                 break;
@@ -420,6 +419,8 @@ SearchNearest(
 
             // The indices of the centroids of the columns of the tile depend on the column only.
             const auto ids = Iota4(di, static_cast<TI>(j + offset));
+            const auto C = panel + offset;      // A tile of centroids.
+            const auto B = panel_bias + offset; // A tile of biases.
 
             for (std::size_t r = 0; r < n; r += 4) {
                 // The points after the last one are the repeats of it, and their results are not
@@ -429,29 +430,11 @@ SearchNearest(
                     x[i] = points.data() + std::min(r + i, n - 1) * dim;
                 }
 
-                Score4x4<Elements>(
-                    d,
-                    x,
-                    panel + offset,
-                    width,
-                    panel_bias + offset,
-                    dim,
-                    scores0,
-                    scores1,
-                    scores2,
-                    scores3
-                );
-                MinByKey4x4<Elements>(
-                    d,
-                    di,
-                    scores0,
-                    scores1,
-                    scores2,
-                    scores3,
-                    ids,
-                    best + r * lanes,
-                    index + r * lanes
-                );
+                auto keys = best + r * lanes;
+                auto vals = index + r * lanes;
+
+                Score4x4<Elements>(d, x, C, width, B, dim, scores0, scores1, scores2, scores3);
+                MinByKey4x4<Elements>(d, di, scores0, scores1, scores2, scores3, ids, keys, vals);
             }
         }
     }
