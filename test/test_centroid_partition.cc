@@ -73,10 +73,12 @@ TEMPLATE_TEST_CASE(
 {
     using IndexType = detail::integer_type_t<TestType>;
 
-    const auto k = GENERATE(as<std::size_t>{}, 1, 3, 5, 16, 33);
+    // The kernel packs the panels of 8 to 64 centroids, and some of the numbers
+    // are around the sizes of the panels.
+    const auto k = GENERATE(as<std::size_t>{}, 1, 3, 5, 16, 33, 64, 65, 130, 1025, 2047, 4100);
     const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16);
     // The number of points can be zero, and it is not a multiple of the block size.
-    const auto n = GENERATE(as<std::size_t>{}, 0, 1, 3, 4, 5, 9, 70, 100);
+    const auto n = GENERATE(as<std::size_t>{}, 0, 1, 3, 4, 5, 9, 70, 100, 127, 129, 258, 600);
     auto rng = make_random_number_generator();
 
     const auto c = make_simd_matrix<TestType>(k, dim, 1, 10, rng);
@@ -102,8 +104,55 @@ TEMPLATE_TEST_CASE(
             lowest = std::min(lowest, distance(j));
         }
 
+        // The search ranks the centroids by ||c||^2 - 2 x.c, so the error of the distance is
+        // absolute, about the machine epsilon times ||c||^2, which is up to 100 * dim here. It
+        // matters, when a point almost coincides with a centroid, as it does with many centroids
+        // of a single dimension.
+        const auto margin = 8 * std::numeric_limits<TestType>::epsilon() * 100 * dim;
+
         REQUIRE(out[i] < k);
-        REQUIRE(distance(out[i]) == Catch::Approx(lowest));
+        REQUIRE(distance(out[i]) == Catch::Approx(lowest).margin(margin));
+    }
+}
+
+
+TEMPLATE_TEST_CASE(
+    "centroid_nearest_search returns the first of the equal centroids",
+    "[centroid_partition]",
+    float,
+    double
+)
+{
+    using IndexType = detail::integer_type_t<TestType>;
+
+    // The scores of the centroids are computed in the lanes of the vectors, so the equal centroids
+    // are in the same lane or in the different ones, depending on their positions.
+    const std::size_t k = GENERATE(as<std::size_t>{}, 2, 5, 8, 17, 40, 70);
+    const std::size_t dim = 3;
+
+    for (std::size_t a = 0; a + 1 < k; ++a) {
+        for (std::size_t b = a + 1; b < k; ++b) {
+            // The centroids a and b are the point, and the other ones are far from it.
+            std::vector<TestType> centroids(k * dim);
+            for (std::size_t j = 0; j < k; ++j) {
+                for (std::size_t t = 0; t < dim; ++t) {
+                    centroids[j * dim + t] = TestType(10 + j + t);
+                }
+            }
+            for (std::size_t t = 0; t < dim; ++t) {
+                centroids[a * dim + t] = 0;
+                centroids[b * dim + t] = 0;
+            }
+
+            const std::vector<TestType> point(dim, 0);
+            centroid_nearest_search<TestType> nearest_search(k, dim, centroids.data());
+
+            IndexType out = 0;
+            nearest_search(point.data(), point.data() + dim, &out);
+
+            INFO("k = " << k << ", a = " << a << ", b = " << b);
+            REQUIRE(out == a);
+        }
     }
 }
 
