@@ -58,6 +58,16 @@ target_include_directories(${project_OBJECTS} PRIVATE ${PROJECT_SOURCE_DIR}/lib)
 target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy)
 target_link_libraries(${project_OBJECTS} PUBLIC TBB::tbb TBB::tbbmalloc)
 
+if(APPLE)
+    find_library(ACCELERATE_FRAMEWORK Accelerate REQUIRED)
+    target_link_libraries(${project_OBJECTS} PUBLIC ${ACCELERATE_FRAMEWORK})
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${ACCELERATE_FRAMEWORK})
+
+    # The size of the L2 cache of a core, which the search tiles the matrices by.
+    target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
+endif()
+
 # The parallel algorithms of libc++ are experimental: par, par_unseq is only defined
 # with this flag. It is public, because the public header uses them.
 set(project_PARALLEL_FLAGS $<$<CXX_COMPILER_ID:AppleClang,Clang>:-fexperimental-library>)

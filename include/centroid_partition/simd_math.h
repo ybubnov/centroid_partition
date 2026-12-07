@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cassert>
-#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <execution>
@@ -72,54 +71,6 @@ void
 simd_fma(T* y, const T* x, std::size_t n, T a);
 
 
-/// The number of elements of a SIMD vector on the target selected at run time.
-template <typename T>
-std::size_t
-simd_lanes();
-
-
-/// The unsigned integer type of the same size as the floating-point type T. It is the type of the
-/// index of a cluster, since the lanes of the index vectors of simd_search_nearest have the same
-/// width as the lanes of the data.
-///
-/// The types of 4 and 8 bytes are supported, and the trait is incomplete for any other size.
-template <typename T> struct integer_type;
-
-template <typename T> requires std::floating_point<T> && (sizeof(T) == 4)
-struct integer_type<T> {
-    using type = std::uint32_t;
-};
-
-template <typename T> requires std::floating_point<T> && (sizeof(T) == 8)
-struct integer_type<T> {
-    using type = std::uint64_t;
-};
-
-template <typename T> using integer_type_t = typename integer_type<T>::type;
-
-
-/// Assigns every point to the nearest centroid.
-///
-/// \param points The \p n points, in the rows of the row-major matrix of \p n x \p dim elements.
-/// \param n The number of points.
-/// \param centers The transposed centroids, the row-major matrix of \p dim x \p k_padded elements.
-/// \param bias The squared norms of the centroids, \p k_padded elements, infinite for the padding.
-/// \param k_padded The number of centroids padded up to a multiple of simd_lanes.
-/// \param dim The dimensionality of the points and of the centroids.
-/// \param out The \p n indices of the nearest centroids.
-template <typename T>
-void
-simd_search_nearest(
-    const T* points,
-    std::size_t n,
-    const T* centers,
-    const T* bias,
-    std::size_t k_padded,
-    std::size_t dim,
-    integer_type_t<T>* out
-);
-
-
 template <typename T> struct simd_vector {
     using value_type = T;
 
@@ -169,6 +120,26 @@ template <typename T> struct simd_vector {
     operator[](std::size_t i) const
     {
         return *(data() + i);
+    }
+
+    /// The view of the elements [\p start, \p start + \p length) of the vector, the \p length is
+    /// cut to the number of the remaining elements. The view shares the elements with the vector,
+    /// and writes through.
+    simd_vector
+    narrow(std::size_t start, std::size_t length)
+    {
+        assert(start < _M_size);
+
+        auto size = start + length < _M_size ? length : _M_size - start;
+        return simd_vector(data() + start, size);
+    }
+
+    /// The constant view of the elements [\p start, \p start + \p length) of the vector, the
+    /// \p length is cut to the number of the remaining elements.
+    const simd_vector
+    narrow(std::size_t start, std::size_t length) const
+    {
+        return const_cast<simd_vector*>(this)->narrow(start, length);
     }
 
     simd_vector
@@ -404,7 +375,7 @@ template <typename T> struct simd_matrix {
     /// The view of the rows [\p start, \p start + \p length) of the matrix, the \p length is cut to
     /// the number of the remaining rows. The view shares the elements with the matrix, and writes
     /// through.
-    simd_matrix<T>
+    simd_matrix
     narrow(std::size_t start, std::size_t length)
     {
         assert(start < _M_size0);
@@ -415,7 +386,7 @@ template <typename T> struct simd_matrix {
 
     /// The constant view of the rows [\p start, \p start + \p length) of the matrix, the \p length
     /// is cut to the number of the remaining rows.
-    const simd_matrix<T>
+    const simd_matrix
     narrow(std::size_t start, std::size_t length) const
     {
         return const_cast<simd_matrix*>(this)->narrow(start, length);

@@ -242,6 +242,35 @@ TEMPLATE_TEST_CASE("simd_vector in-place square", "[simd_vector]", float, double
 }
 
 
+TEST_CASE("simd_vector narrow", "[simd_vector]")
+{
+    detail::simd_vector<float> vector(10);
+    for (std::size_t i = 0; i < 10; ++i) {
+        vector[i] = static_cast<float>(i);
+    }
+
+    // The length is cut to the elements, which are left.
+    auto tail = vector.narrow(8, 20);
+    REQUIRE(tail.size() == 2);
+    REQUIRE(tail.data() == vector.data() + 8);
+
+    // The view writes through, and the constant view reads the same elements.
+    auto middle = vector.narrow(5, 3);
+    REQUIRE(middle.size() == 3);
+    middle = vector.narrow(0, 3);
+    REQUIRE(vector[4] == 4.0f);
+    REQUIRE(vector[5] == 0.0f);
+    REQUIRE(vector[6] == 1.0f);
+    REQUIRE(vector[7] == 2.0f);
+    REQUIRE(vector[8] == 8.0f);
+
+    const auto& constant = vector;
+    const auto view = constant.narrow(6, 3);
+    REQUIRE(view.size() == 3);
+    REQUIRE(view[0] == vector[6]);
+}
+
+
 TEST_CASE("simd_matrix narrow", "[simd_matrix]")
 {
     detail::simd_matrix<float> matrix(10, 16);

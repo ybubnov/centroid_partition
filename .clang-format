@@ -16,6 +16,7 @@ AlignOperands: Align
 AlignEscapedNewlines: LeftWithLastLine
 
 BinPackParameters: false
+BinPackArguments: false
 AllowAllArgumentsOnNextLine: false
 BreakAfterReturnType: All
 BreakTemplateDeclarations: MultiLine

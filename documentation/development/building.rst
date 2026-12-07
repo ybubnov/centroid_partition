@@ -101,6 +101,12 @@ The build is configured by the following options:
    * - ``BUILD_SHARED_LIBS``
      - ``ON``
      - Build the shared library, ``OFF`` builds the static one.
+.. note::
+
+   On macOS the search of the nearest centroids of single-precision points multiplies the matrices
+   with the `Accelerate <https://developer.apple.com/documentation/accelerate?language=objc>`_
+   framework instead of the SIMD kernel. It is a part of the operating system, so the wheels
+   bundle nothing, and it has no option to turn it off.
 
 Running C++ tests
 ^^^^^^^^^^^^^^^^^
