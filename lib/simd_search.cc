@@ -287,8 +287,13 @@ CopyPaddedTransposed(
 
 
 // The parameters of the search for an instruction set.
+//
+// A tile of 4 x 4 vectors needs 16 sums, 4 vectors of centroids, and a broadcast point, so it
+// needs 32 vector registers, and with 16 of them it is 4 x 2. Highway counts 32 registers on every
+// target except x86 before AVX-512, which is not exact for the 32-bit Arm (16 registers).
 struct search_blocking_shape {
-    static constexpr std::size_t simdvectors_per_tile = HWY_REGISTERS >= 32 ? 4 : 2;
+    static constexpr std::size_t simdvectors_per_tile =
+        (HWY_REGISTERS >= 32 && !HWY_ARCH_ARM_V7) ? 4 : 2;
     static constexpr std::size_t simdvectors_per_panel = 4;
 
     // A panel is a whole number of tiles, since the loop over a panel steps by a tile.
