@@ -32,42 +32,6 @@ namespace HWY_NAMESPACE {
 namespace hn = hwy::HWY_NAMESPACE;
 
 
-// The parameters of the search for an instruction set, which is a target of Highway (the targets
-// are the integers HWY_AVX2, HWY_AVX3, HWY_NEON, and so on, and HWY_TARGET is the one the code is
-// compiled for). The template is the default for the targets with 16 vector registers (AVX2 and
-// older), and the specializations below are for the targets with 32 of them.
-//
-// A tile is four points by simdvectors_per_tile vectors of centroids: the tile of 4 x 4 vectors
-// needs 16 sums, 4 vectors of centroids, and a broadcast point, so it needs 32 vector registers.
-// With 16 of them it would spill the registers, and the tile is 4 x 2. A panel holds lanes *
-// simdvectors_per_panel centroids, and it is a whole number of tiles.
-template <std::int64_t Target> struct search_traits {
-    static constexpr std::size_t simdvectors_per_tile = 2;
-    static constexpr std::size_t simdvectors_per_panel = 4;
-};
-
-// The parameters of the targets with 32 vector registers.
-struct search_traits_32_registers {
-    static constexpr std::size_t simdvectors_per_tile = 4;
-    static constexpr std::size_t simdvectors_per_panel = 4;
-};
-
-// The targets of x86 with AVX-512 (the better a target, the lower its value).
-template <std::int64_t Target> requires((HWY_ARCH_X86 != 0) && Target <= HWY_AVX3)
-struct search_traits<Target> : search_traits_32_registers {};
-
-template <std::int64_t Target> requires(HWY_ARCH_ARM_A64 != 0)
-struct search_traits<Target> : search_traits_32_registers {};
-
-template <std::int64_t Target> requires(HWY_ARCH_RVV != 0)
-struct search_traits<Target> : search_traits_32_registers {};
-
-// The parameters for the instruction set, which the code is compiled for.
-using traits = search_traits<HWY_TARGET>;
-
-static_assert(traits::simdvectors_per_panel % traits::simdvectors_per_tile == 0);
-
-
 template <bool Enabled, class D, typename T>
 HWY_INLINE hn::Vec<D>
 LoadIf(D d, const T* p)
@@ -322,6 +286,16 @@ CopyPaddedTransposed(
 }
 
 
+// The parameters of the search for an instruction set.
+struct search_blocking_shape {
+    static constexpr std::size_t simdvectors_per_tile = HWY_REGISTERS >= 32 ? 4 : 2;
+    static constexpr std::size_t simdvectors_per_panel = 4;
+
+    // A panel is a whole number of tiles, since the loop over a panel steps by a tile.
+    static_assert(simdvectors_per_panel % simdvectors_per_tile == 0);
+};
+
+
 // The nearest centroid of every point, which is the one with the lowest score
 //
 //     score_j(x) = ||c_j||^2 - 2 * x . c_j,
@@ -330,7 +304,7 @@ CopyPaddedTransposed(
 // in the lanes of a vector, so the centroids are packed in the panels, where the coordinates of
 // the centroids of a panel are contiguous. The centroids are the rows of a row-major matrix, and a
 // panel is packed from them right before it is used (the panel is
-// lanes * traits::simdvectors_per_panel centroids wide).
+// lanes * search_blocking_shape::simdvectors_per_panel centroids wide).
 //
 // The points are one block of the caller (see simd_search_nearest), and a panel is packed once for
 // them: it stays in the cache for all the points, while the tiles of four points by a few vectors
@@ -363,7 +337,7 @@ SearchNearest(
     using TI = hn::TFromD<decltype(di)>;
 
     const std::size_t lanes = hn::Lanes(d);
-    const std::size_t width = traits::simdvectors_per_panel * lanes;
+    const std::size_t width = search_blocking_shape::simdvectors_per_panel * lanes;
 
     // The tiles are four points high, and the points after the last one are the repeats of it (see
     // below), so the buffers have the rows for them.
@@ -388,7 +362,7 @@ SearchNearest(
     TI* HWY_RESTRICT index = buffers.index.data();
 
     // The columns of a tile: the vectors of the centroids, which a tile is as wide as.
-    constexpr std::size_t Elements = traits::simdvectors_per_tile;
+    constexpr std::size_t Elements = search_blocking_shape::simdvectors_per_tile;
 
     // The scores of the four points of a tile, which Score4x4 overwrites. They are initialized,
     // since the default constructors of the tuples are not inlined for the target.
@@ -410,7 +384,7 @@ SearchNearest(
         CopyPaddedTransposed(centroids.data() + j * dim, count, width, dim, T(0), panel);
         CopyPadded(bias.data() + j, count, width, infinity, panel_bias);
 
-        for (std::size_t c = 0; c < traits::simdvectors_per_panel; c += Elements) {
+        for (std::size_t c = 0; c < search_blocking_shape::simdvectors_per_panel; c += Elements) {
             const std::size_t offset = c * lanes;
             // The vectors after the last centroid have nothing to search in.
             if (offset >= count) {
