@@ -4,7 +4,12 @@
   "homepage": "https://github.com/ybubnov/centroid_partition",
   "dependencies": [
     {"name": "highway", "features": ["contrib"]},
-    "tbb"
+    "tbb",
+    {
+      "name": "openblas",
+      "platform": "!osx",
+      "features": ["threads", {"name": "dynamic-arch", "platform": "!windows"}]
+    }
   ],
   "default-features": ["tests"],
   "features": {
