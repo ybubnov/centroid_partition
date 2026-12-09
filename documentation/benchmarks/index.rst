@@ -1,0 +1,12 @@
+Benchmarks
+==========
+
+The training time and the quality of the centroids of Centroid Partition, compared with
+`faiss <https://github.com/facebookresearch/faiss>`_ on the public datasets. The reports are
+produced by ``benchmark/benchmark.py`` of the repository.
+
+.. toctree::
+   :maxdepth: 1
+   :glob:
+
+   benchmark_*

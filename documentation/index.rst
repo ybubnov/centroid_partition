@@ -70,6 +70,18 @@ Information about installation and usage of the Centroid Partition library.
    User Guide <guides/index>
 
 
+Benchmarks
+^^^^^^^^^^
+
+The speed and the quality of the clustering compared with the faiss library.
+
+
+.. toctree::
+   :maxdepth: 2
+
+   Benchmarks <benchmarks/index>
+
+
 Development notes and contribution guide
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
