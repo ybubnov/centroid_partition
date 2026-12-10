@@ -94,7 +94,7 @@ html_theme_options = {
     "sidebar_includehidden": True,
     "announcement": (
         "Centroid Partition "
-        f'<a href="{github_repo_url}/releases/tag/v1.0.1">v1.0.1</a> '
+        f'<a href="{github_repo_url}/releases/tag/v1.0.4">v1.0.4</a> '
         "released. If you'd like to contribute, "
         f'<a href="{github_repo_url}">check out the GitHub repository</a>.'
     ),

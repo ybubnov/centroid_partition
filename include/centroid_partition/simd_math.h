@@ -8,9 +8,9 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
-#include <execution>
 #include <memory>
-#include <ranges>
+
+#include <tbb/parallel_for.h>
 
 
 namespace centroid_partition {
@@ -417,9 +417,10 @@ template <typename T> struct simd_matrix {
         assert(block_size > 0);
 
         const std::size_t blocks = (_M_size0 + block_size - 1) / block_size;
-        const auto indices = std::views::iota(0uz, blocks);
 
-        std::for_each(std::execution::par, indices.begin(), indices.end(), [&](std::size_t b) {
+        // The parallel algorithms of libc++ on macOS run a loop of a few hundred iterations on a
+        // single thread, and there are as few blocks as workers in the training.
+        tbb::parallel_for(0uz, blocks, [&](std::size_t b) {
             const std::size_t start = b * block_size;
             func(start, narrow(start, block_size));
         });
@@ -430,8 +431,7 @@ private:
     void
     for_each(UnaryFunc func) const
     {
-        const auto indices = std::views::iota(0uz, _M_size0);
-        std::for_each(std::execution::par, indices.begin(), indices.end(), [&](std::size_t i) {
+        tbb::parallel_for(0uz, _M_size0, [&](std::size_t i) {
             const auto row = at(i);
             func(i, row);
         });
