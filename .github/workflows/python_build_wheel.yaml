@@ -16,7 +16,7 @@ jobs:
         include:
           - os: ubuntu-latest
           - os: ubuntu-24.04-arm
-          - os: macos-15
+          - os: macos-26
           - os: windows-latest
             # Static libraries for the release configuration, linked with the dynamic C runtime.
             # The extension is built by clang-cl, which enables the instruction sets of the SIMD
