@@ -1,5 +1,5 @@
-E-Means benchmark, 2026-12-09
-=============================
+E-Means benchmark, 2026-12-09, Apple M1 Pro
+===========================================
 
 :Processor: Apple M1 Pro (10 logical CPUs)
 :faiss: 1.16.0
