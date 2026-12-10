@@ -14,9 +14,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          #- os: ubuntu-latest
-          #- os: ubuntu-24.04-arm
-          #- os: macos-15
+          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
+          - os: macos-15
           - os: windows-latest
             # Static libraries for the release configuration, linked with the dynamic C runtime.
             # The extension is built by clang-cl, which enables the instruction sets of the SIMD
@@ -79,7 +79,7 @@ jobs:
   upload_pypi:
     needs: [build_wheels]
     # A manual run only builds the wheels, they are published for the tags.
-    if: false
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment:
       name: pypi
