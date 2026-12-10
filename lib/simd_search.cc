@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Yakau Bubnou
 // SPDX-FileType: SOURCE
 
-#if !defined(__APPLE__)
+// Temporarily disabled: every platform searches by the matrix multiplication, see
+// simd_search_apple.cc.
+#if 0
 
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "simd_search.cc"
@@ -474,4 +476,4 @@ simd_search_nearest<double>(
 
 #endif // HWY_ONCE
 
-#endif // !defined(__APPLE__)
+#endif // 0

@@ -2,8 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Yakau Bubnou
 // SPDX-FileType: SOURCE
 
-#if defined(__APPLE__)
-
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "simd_search_apple.cc"
 #define ACCELERATE_NEW_LAPACK
@@ -16,7 +14,11 @@
 #include <vector>
 
 // clang-format off
+#if defined(__APPLE__)
 #include <Accelerate/Accelerate.h>
+#else
+#include <cblas.h>
+#endif
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
 #include <hwy/contrib/thread_pool/topology.h>
@@ -187,6 +189,11 @@ simd_search_nearest(
     simd_vector<integer_type_t<T>>& out
 )
 {
+#if !defined(__APPLE__)
+    // The caller searches the blocks of points in parallel, so a multiplication has one thread.
+    static const bool single_threaded = (openblas_set_num_threads(1), true);
+    static_cast<void>(single_threaded);
+#endif
     HWY_EXPORT_T(dispatch_search_nearest, SearchNearest<T>);
     HWY_DYNAMIC_DISPATCH_T(dispatch_search_nearest)(points, centroids, bias, out);
 }
@@ -213,5 +220,3 @@ simd_search_nearest<double>(
 } // namespace centroid_partition
 
 #endif // HWY_ONCE
-
-#endif // defined(__APPLE__)

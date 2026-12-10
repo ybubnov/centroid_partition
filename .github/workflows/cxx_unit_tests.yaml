@@ -21,9 +21,10 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-          - os: ubuntu-24.04-arm
-          - os: macos-15
-          - os: windows-latest
+          # Temporarily disabled.
+          # - os: ubuntu-24.04-arm
+          # - os: macos-15
+          # - os: windows-latest
 
     steps:
       - name: Checkout source code

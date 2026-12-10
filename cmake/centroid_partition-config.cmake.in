@@ -4,6 +4,9 @@ include(CMakeFindDependencyMacro)
 
 find_dependency(TBB CONFIG)
 find_dependency(hwy CONFIG)
+if(NOT APPLE)
+    find_dependency(OpenBLAS CONFIG)
+endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/centroid_partition-targets.cmake")
 

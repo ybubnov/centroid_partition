@@ -62,11 +62,15 @@ if(APPLE)
     find_library(ACCELERATE_FRAMEWORK Accelerate REQUIRED)
     target_link_libraries(${project_OBJECTS} PUBLIC ${ACCELERATE_FRAMEWORK})
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${ACCELERATE_FRAMEWORK})
-
-    # The size of the L2 cache of a core, which the search tiles the matrices by.
-    target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
-    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
+else()
+    find_package(OpenBLAS CONFIG REQUIRED)
+    target_link_libraries(${project_OBJECTS} PUBLIC OpenBLAS::OpenBLAS)
+    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OpenBLAS::OpenBLAS)
 endif()
+
+# The size of the L2 cache of a core, which the search tiles the matrices by.
+target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 
 # The parallel algorithms of libc++ are experimental: par, par_unseq is only defined
 # with this flag. It is public, because the public header uses them.
