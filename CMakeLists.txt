@@ -68,18 +68,10 @@ if(APPLE)
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 endif()
 
-# The parallel algorithms of libc++ are experimental: par, par_unseq is only defined
-# with this flag. It is public, because the public header uses them.
-set(project_PARALLEL_FLAGS $<$<CXX_COMPILER_ID:AppleClang,Clang>:-fexperimental-library>)
-target_compile_options(${project_OBJECTS} PUBLIC ${project_PARALLEL_FLAGS})
-target_link_options(${project_OBJECTS} PUBLIC ${project_PARALLEL_FLAGS})
-
 # The usage requirements of the library, which are exported to its consumers. Highway is private,
 # since the public headers do not include it.
 target_compile_features(${CMAKE_PROJECT_NAME} PUBLIC cxx_std_23)
 target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC $<INSTALL_INTERFACE:include>)
-target_compile_options(${CMAKE_PROJECT_NAME} PUBLIC ${project_PARALLEL_FLAGS})
-target_link_options(${CMAKE_PROJECT_NAME} PUBLIC ${project_PARALLEL_FLAGS})
 target_link_libraries(${CMAKE_PROJECT_NAME} PUBLIC TBB::tbb TBB::tbbmalloc PRIVATE hwy::hwy)
 
 if(CENTROID_PARTITION_BUILD_PYTHON)
