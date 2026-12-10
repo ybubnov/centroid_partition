@@ -79,7 +79,7 @@ jobs:
   upload_pypi:
     needs: [build_wheels]
     # A manual run only builds the wheels, they are published for the tags.
-    if: github.event_name == 'push'
+    if: false
     runs-on: ubuntu-latest
     environment:
       name: pypi
