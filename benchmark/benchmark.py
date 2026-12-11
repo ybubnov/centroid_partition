@@ -245,10 +245,12 @@ class Report:
     """The results as a document in reStructuredText."""
 
     template: Final = """\
-        E-Means benchmark, $date
-        =============================
+        $title
+        $underline
 
+        :Date: $date
         :Processor: $processor
+        :Operating system: $system
         :faiss: $faiss
         :centroid_partition: $centroid_partition
         :Seeds: $seeds
@@ -282,9 +284,16 @@ class Report:
 
     def render(self) -> str:
         template = string.Template(textwrap.dedent(self.template))
+        processor = self._processor()
+        # The kernel of macOS is Darwin, which is the name that Python returns for it.
+        system = platform.system().replace("Darwin", "macOS")
+        title = f"E-Means benchmark, v{centroid_partition.__version__}, {processor}, {system}"
         return template.substitute(
+            title=title,
+            underline="=" * len(title),
             date=self.date.isoformat(),
-            processor=f"{self._processor()} ({os.cpu_count()} logical CPUs)",
+            processor=f"{processor} ({os.cpu_count()} logical CPUs)",
+            system=system,
             faiss=faiss.__version__,
             centroid_partition=centroid_partition.__version__,
             seeds=self.seeds,
