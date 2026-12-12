@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31 FATAL_ERROR)
 
-project(centroid_partition VERSION 1.0.3 LANGUAGES CXX)
+project(centroid_partition VERSION 1.0.4 LANGUAGES CXX)
 
 # The installation of the C++ library. Its rules belong to the "cxx" component, and the rules of
 # the Python extension (see src/CMakeLists.txt) to the "python" one, so that the wheel build
