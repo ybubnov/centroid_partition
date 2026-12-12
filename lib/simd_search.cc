@@ -294,7 +294,11 @@ CopyPaddedTransposed(
 struct search_blocking_shape {
     static constexpr std::size_t simdvectors_per_tile =
         (HWY_REGISTERS >= 32 && !HWY_ARCH_ARM_V7) ? 4 : 2;
-    static constexpr std::size_t simdvectors_per_panel = 4;
+
+    // A panel is packed for the whole block of points, and it has to stay in the L1 cache while
+    // the tiles go over it. With 4 vectors of 8 lanes it is 32 KiB for 256 coordinates, which is
+    // the whole L1 cache of many x86 cores, so a panel is only as wide as a tile.
+    static constexpr std::size_t simdvectors_per_panel = simdvectors_per_tile;
 
     // A panel is a whole number of tiles, since the loop over a panel steps by a tile.
     static_assert(simdvectors_per_panel % simdvectors_per_tile == 0);
