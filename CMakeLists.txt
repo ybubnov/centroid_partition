@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31 FATAL_ERROR)
 
-project(centroid_partition VERSION 1.0.3 LANGUAGES CXX)
+project(centroid_partition VERSION 1.0.4 LANGUAGES CXX)
 
 # The installation of the C++ library. Its rules belong to the "cxx" component, and the rules of
 # the Python extension (see src/CMakeLists.txt) to the "python" one, so that the wheel build
@@ -62,11 +62,11 @@ if(APPLE)
     find_library(ACCELERATE_FRAMEWORK Accelerate REQUIRED)
     target_link_libraries(${project_OBJECTS} PUBLIC ${ACCELERATE_FRAMEWORK})
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${ACCELERATE_FRAMEWORK})
-
-    # The size of the L2 cache of a core, which the search tiles the matrices by.
-    target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
-    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 endif()
+
+# The sizes of the caches of a core, which the search tiles the matrices by.
+target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 
 # The usage requirements of the library, which are exported to its consumers. Highway is private,
 # since the public headers do not include it.
