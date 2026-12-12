@@ -15,13 +15,13 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            #- os: ubuntu-24.04-arm
-            #- os: macos-15
-            #- os: windows-latest
-            #  # Static libraries for the release configuration, linked with the dynamic C runtime.
-            #  # The extension is built by clang-cl, which enables the instruction sets of the SIMD
-            #  # kernel for its functions, unlike MSVC.
-            #  cmake_args: -T ClangCL -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release
+            - os: ubuntu-24.04-arm
+            - os: macos-15
+            - os: windows-latest
+              # Static libraries for the release configuration, linked with the dynamic C runtime.
+              # The extension is built by clang-cl, which enables the instruction sets of the SIMD
+              # kernel for its functions, unlike MSVC.
+              cmake_args: -T ClangCL -DVCPKG_TARGET_TRIPLET=x64-windows-static-md-release
 
     steps:
       - name: Checkout source code
