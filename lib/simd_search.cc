@@ -18,6 +18,7 @@
 // clang-format off
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
+#include <hwy/contrib/thread_pool/topology.h>
 // clang-format on
 
 #include <centroid_partition/simd_search.h>
@@ -90,63 +91,129 @@ MulAddIf4(D d, V a, hn::Vec4<D> b, hn::Vec4<D> c)
     );
 }
 
-// The scores of four points for the first Elements vectors of the centroids of a panel: the score
-// of a centroid is its bias minus two times the dot product with the point. The scores of the point
-// r are the tuple scoresR, a vector of the scores of Lanes consecutive centroids per column.
-//
-// \param x The four points.
-// \param panel The coordinates of the first of the centroids, a row per coordinate of \p stride
-//        elements, as in a panel.
-// \param bias The squared norms of the centroids.
-// \param dim The dimensionality of the points.
+// Stores the first Elements vectors of a tuple; the remaining slots are not stored.
 template <std::size_t Elements, class D, typename T>
 HWY_INLINE void
-Score4x4(
+StoreIf4(D d, hn::Vec4<D> v, T* HWY_RESTRICT data)
+{
+    const std::size_t lanes = hn::Lanes(d);
+
+    if constexpr (0 < Elements)
+        hn::StoreU(hn::Get4<0>(v), d, data + 0 * lanes);
+    if constexpr (1 < Elements)
+        hn::StoreU(hn::Get4<1>(v), d, data + 1 * lanes);
+    if constexpr (2 < Elements)
+        hn::StoreU(hn::Get4<2>(v), d, data + 2 * lanes);
+    if constexpr (3 < Elements)
+        hn::StoreU(hn::Get4<3>(v), d, data + 3 * lanes);
+}
+
+// Adds the dot products of four points with the first Elements vectors of the centroids of a panel
+// to the sums, over \p count coordinates. The sums of the point r are the tuple sumR, a vector of
+// the dot products of Lanes consecutive centroids per column.
+//
+// \param x The four points, at the first of the coordinates.
+// \param panel The coordinates of the first of the centroids, a row per coordinate of \p stride
+//        elements, as in a panel, at the first of the coordinates.
+// \param count The number of the coordinates.
+template <std::size_t Elements, class D, typename T>
+HWY_INLINE void
+Accumulate4x4(
     D d,
     const T* const* x,
     const T* HWY_RESTRICT panel,
     std::size_t stride,
-    const T* HWY_RESTRICT bias,
-    std::size_t dim,
-    hn::Vec4<D>& scores0,
-    hn::Vec4<D>& scores1,
-    hn::Vec4<D>& scores2,
-    hn::Vec4<D>& scores3
+    std::size_t count,
+    hn::Vec4<D>& sum0,
+    hn::Vec4<D>& sum1,
+    hn::Vec4<D>& sum2,
+    hn::Vec4<D>& sum3
 )
 {
     static_assert(Elements >= 1 && Elements <= 4);
 
-    const auto zero = hn::Zero(d);
-
-    auto sum0 = hn::Create4(d, zero, zero, zero, zero);
-    auto sum1 = sum0;
-    auto sum2 = sum0;
-    auto sum3 = sum0;
-
-    for (std::size_t t = 0; t < dim; ++t) {
+    for (std::size_t t = 0; t < count; ++t) {
         const auto centers = LoadIf4<Elements>(d, panel + t * stride);
         sum0 = MulAddIf4<Elements>(d, hn::Set(d, x[0][t]), centers, sum0);
         sum1 = MulAddIf4<Elements>(d, hn::Set(d, x[1][t]), centers, sum1);
         sum2 = MulAddIf4<Elements>(d, hn::Set(d, x[2][t]), centers, sum2);
         sum3 = MulAddIf4<Elements>(d, hn::Set(d, x[3][t]), centers, sum3);
     }
+}
 
+
+// The scores of the centroids, which are the biases minus two times the dot products of the sums.
+template <std::size_t Elements, class D, typename T>
+HWY_INLINE void
+Score4x4(
+    D d,
+    const T* HWY_RESTRICT bias,
+    hn::Vec4<D>& sum0,
+    hn::Vec4<D>& sum1,
+    hn::Vec4<D>& sum2,
+    hn::Vec4<D>& sum3
+)
+{
     const auto biases = LoadIf4<Elements>(d, bias);
     const auto minus_two = hn::Set(d, T(-2));
 
-    scores0 = MulAddIf4<Elements>(d, minus_two, sum0, biases);
-    scores1 = MulAddIf4<Elements>(d, minus_two, sum1, biases);
-    scores2 = MulAddIf4<Elements>(d, minus_two, sum2, biases);
-    scores3 = MulAddIf4<Elements>(d, minus_two, sum3, biases);
+    sum0 = MulAddIf4<Elements>(d, minus_two, sum0, biases);
+    sum1 = MulAddIf4<Elements>(d, minus_two, sum1, biases);
+    sum2 = MulAddIf4<Elements>(d, minus_two, sum2, biases);
+    sum3 = MulAddIf4<Elements>(d, minus_two, sum3, biases);
 }
 
 
 // The buffers of a thread, which are allocated once and reused by the next calls of the search.
-template <typename T, typename TI> struct SearchBuffers {
-    std::vector<T> panel;
-    std::vector<T> panel_bias;
-    std::vector<T> best;
-    std::vector<TI> index;
+template <typename T, typename TI> class SearchBuffers {
+private:
+    std::vector<T> _M_panel;
+    std::vector<T> _M_panel_bias;
+    std::vector<T> _M_partial;
+    std::vector<T> _M_best;
+    std::vector<TI> _M_index;
+
+    // The buffers only grow: the first \p size elements of the buffer are returned.
+    template <typename V>
+    static auto*
+    resize(V& buffer, std::size_t size)
+    {
+        if (buffer.size() < size) {
+            buffer.resize(size);
+        }
+        return buffer.data();
+    }
+
+public:
+    T*
+    get_panel(std::size_t size)
+    {
+        return resize(_M_panel, size);
+    }
+
+    T*
+    get_panel_bias(std::size_t size)
+    {
+        return resize(_M_panel_bias, size);
+    }
+
+    T*
+    get_partial(std::size_t size)
+    {
+        return resize(_M_partial, size);
+    }
+
+    T*
+    get_best(std::size_t size)
+    {
+        return resize(_M_best, size);
+    }
+
+    TI*
+    get_index(std::size_t size)
+    {
+        return resize(_M_index, size);
+    }
 };
 
 
@@ -286,6 +353,18 @@ CopyPaddedTransposed(
 }
 
 
+// The size of the L1 data cache of a core in bytes, which is zero, when the size is unknown.
+inline std::size_t
+level1_cache_size()
+{
+    static const std::size_t bytes = [] {
+        const hwy::Cache* caches = hwy::DataCaches();
+        return caches != nullptr ? std::size_t(caches[1].size_kib) * 1024 : 0uz;
+    }();
+    return bytes;
+}
+
+
 // The parameters of the search for an instruction set.
 //
 // A tile of 4 x 4 vectors needs 16 sums, 4 vectors of centroids, and a broadcast point, so it
@@ -355,31 +434,15 @@ SearchNearest(
     // The best score of a point is a vector, and its lane holds the best score of the centroids
     // lane, lane + lanes, lane + 2 * lanes, and so on. The buffers only grow.
     thread_local SearchBuffers<T, TI> buffers;
-    if (buffers.panel.size() < dim * width) {
-        buffers.panel.resize(dim * width);
-    }
-    if (buffers.panel_bias.size() < width) {
-        buffers.panel_bias.resize(width);
-    }
-    if (buffers.best.size() < rows * lanes) {
-        buffers.best.resize(rows * lanes);
-        buffers.index.resize(rows * lanes);
-    }
-    T* HWY_RESTRICT panel = buffers.panel.data();
-    T* HWY_RESTRICT panel_bias = buffers.panel_bias.data();
-    T* HWY_RESTRICT best = buffers.best.data();
-    TI* HWY_RESTRICT index = buffers.index.data();
 
-    // The columns of a tile: the vectors of the centroids, which a tile is as wide as.
+    // The sums of a tile are kept between the slices of coordinates.
     constexpr std::size_t Elements = search_blocking_shape::simdvectors_per_tile;
 
-    // The scores of the four points of a tile, which Score4x4 overwrites. They are initialized,
-    // since the default constructors of the tuples are not inlined for the target.
-    const auto zero = hn::Zero(d);
-    auto scores0 = hn::Create4(d, zero, zero, zero, zero);
-    auto scores1 = scores0;
-    auto scores2 = scores0;
-    auto scores3 = scores0;
+    T* HWY_RESTRICT panel = buffers.get_panel(dim * width);
+    T* HWY_RESTRICT panel_bias = buffers.get_panel_bias(width);
+    T* HWY_RESTRICT partial = buffers.get_partial(rows * Elements * lanes);
+    T* HWY_RESTRICT best = buffers.get_best(rows * lanes);
+    TI* HWY_RESTRICT index = buffers.get_index(rows * lanes);
 
     const T infinity = std::numeric_limits<T>::infinity();
     const auto infinity_vec = hn::Set(d, infinity);
@@ -387,6 +450,12 @@ SearchNearest(
         hn::StoreU(infinity_vec, d, best + r * lanes);
         hn::StoreU(hn::Zero(di), di, index + r * lanes);
     }
+
+    // The tiles go over a slice of coordinates of a panel at a time, which is as many coordinates
+    // as fit in a half of the L1 cache, so that there is room left for the points of the tiles and
+    // the sums (it is one coordinate, when the size of the cache is unknown).
+    const std::size_t slice =
+        std::max<std::size_t>(1, (level1_cache_size() >> 1) / (width * sizeof(T)));
 
     for (std::size_t j = 0; j < k; j += width) {
         const std::size_t count = std::min(width, k - j);
@@ -404,20 +473,42 @@ SearchNearest(
             const auto ids = Iota4(di, static_cast<TI>(j + offset));
             const auto C = panel + offset;      // A tile of centroids.
             const auto B = panel_bias + offset; // A tile of biases.
+            std::fill_n(partial, rows * Elements * lanes, T(0));
 
-            for (std::size_t r = 0; r < n; r += 4) {
-                // The points after the last one are the repeats of it, and their results are not
-                // read: the buffers have the space for them.
-                const T* x[4];
-                for (std::size_t i = 0; i < 4; ++i) {
-                    x[i] = points.data() + std::min(r + i, n - 1) * dim;
+            for (std::size_t first = 0; first < dim; first += slice) {
+                const std::size_t length = std::min(slice, dim - first);
+                const bool last = first + length == dim;
+
+                for (std::size_t r = 0; r < n; r += 4) {
+                    // The points after the last one are the repeats of it, and their results are
+                    // not read: the buffers have the space for them.
+                    const T* x[4];
+                    for (std::size_t i = 0; i < 4; ++i) {
+                        x[i] = points.data() + std::min(r + i, n - 1) * dim + first;
+                    }
+
+                    T* sums = partial + r * Elements * lanes;
+                    auto sums0 = LoadIf4<Elements>(d, sums + 0 * Elements * lanes);
+                    auto sums1 = LoadIf4<Elements>(d, sums + 1 * Elements * lanes);
+                    auto sums2 = LoadIf4<Elements>(d, sums + 2 * Elements * lanes);
+                    auto sums3 = LoadIf4<Elements>(d, sums + 3 * Elements * lanes);
+
+                    auto c = C + first * width;
+                    Accumulate4x4<Elements>(d, x, c, width, length, sums0, sums1, sums2, sums3);
+
+                    if (!last) {
+                        StoreIf4<Elements>(d, sums0, sums + 0 * Elements * lanes);
+                        StoreIf4<Elements>(d, sums1, sums + 1 * Elements * lanes);
+                        StoreIf4<Elements>(d, sums2, sums + 2 * Elements * lanes);
+                        StoreIf4<Elements>(d, sums3, sums + 3 * Elements * lanes);
+                        continue;
+                    }
+
+                    auto keys = best + r * lanes;
+                    auto vals = index + r * lanes;
+                    Score4x4<Elements>(d, B, sums0, sums1, sums2, sums3);
+                    MinByKey4x4<Elements>(d, di, sums0, sums1, sums2, sums3, ids, keys, vals);
                 }
-
-                auto keys = best + r * lanes;
-                auto vals = index + r * lanes;
-
-                Score4x4<Elements>(d, x, C, width, B, dim, scores0, scores1, scores2, scores3);
-                MinByKey4x4<Elements>(d, di, scores0, scores1, scores2, scores3, ids, keys, vals);
             }
         }
     }

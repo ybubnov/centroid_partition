@@ -71,17 +71,13 @@ gemm(
     // clang-format on
 }
 
-// The size of the matrix of scores of a thread in bytes: a quarter of the L2
-// cache of a core (the share of a core, when the cache is shared), so that the
-// matrix stays in the cache, and there is room left for the points and the
-// centroids of the matrix multiplication. The size is zero, when the size of
-// the cache is unknown.
+/// Returns the Level2 cache size.
 inline std::size_t
 level2_cache_size()
 {
     static const std::size_t bytes = [] {
         const hwy::Cache* caches = hwy::DataCaches();
-        return caches != nullptr ? (std::size_t(caches[2].size_kib) * 1024) >> 2 : 0uz;
+        return caches != nullptr ? (std::size_t(caches[2].size_kib) * 1024) : 0uz;
     }();
     return bytes;
 }
@@ -126,7 +122,7 @@ SearchNearest(
     // room for m + 1 scores at least, which is a single centroid (when the size
     // of the cache is unknown).
     const std::size_t min_blocks = m + 1;
-    const std::size_t num_blocks = std::max(min_blocks, level2_cache_size() / sizeof(T));
+    const std::size_t num_blocks = std::max(min_blocks, (level2_cache_size() >> 2) / sizeof(T));
     const std::size_t centroids_per_block = num_blocks / m;
 
     // The buffers are large, so every thread has its own, which it allocates

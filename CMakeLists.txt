@@ -62,11 +62,11 @@ if(APPLE)
     find_library(ACCELERATE_FRAMEWORK Accelerate REQUIRED)
     target_link_libraries(${project_OBJECTS} PUBLIC ${ACCELERATE_FRAMEWORK})
     target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE ${ACCELERATE_FRAMEWORK})
-
-    # The size of the L2 cache of a core, which the search tiles the matrices by.
-    target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
-    target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 endif()
+
+# The sizes of the caches of a core, which the search tiles the matrices by.
+target_link_libraries(${project_OBJECTS} PUBLIC hwy::hwy_contrib)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE hwy::hwy_contrib)
 
 # The usage requirements of the library, which are exported to its consumers. Highway is private,
 # since the public headers do not include it.
