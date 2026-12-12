@@ -23,7 +23,7 @@ jobs:
           - os: ubuntu-24.04
           - os: ubuntu-24.04-arm
           - os: macos-15
-          - os: windows-latest
+          - os: windows-2025-vs2026
 
     steps:
       - name: Checkout source code
