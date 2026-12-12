@@ -1,10 +1,10 @@
 E-Means benchmark, v1.0.4, Apple M1 Pro, macOS
 ==============================================
 
-:Date: 2026-12-11
+:Date: 2026-12-12
 :Processor: Apple M1 Pro (10 logical CPUs)
 :Operating system: macOS
-:faiss: 1.16.0
+:faiss: 1.16.1
 :centroid_partition: 1.0.4
 :Seeds: 3
 
@@ -37,8 +37,8 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 123.9 ± 2.6
-     - 54354 ± 53
+     - 17.3 ± 0.2
+     - 54270 ± 28
    * - sift
      - 1,000,000
      - 128
@@ -53,15 +53,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 204.4 ± 17.9
-     - 54299 ± 23
+     - 28.2 ± 0.1
+     - 54221 ± 20
    * - sift
      - 1,000,000
      - 128
      - 16,384
      - faiss Lloyd
      - 25
-     - 1080.2 ± 38.1
+     - 592.0 ± 18.1
      - 54442 ± 20
    * - deep
      - 1,000,000
@@ -77,8 +77,8 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 123.0 ± 4.8
-     - 0.38348 ± 0.00015
+     - 13.9 ± 0.0
+     - 0.38209 ± 0.00043
    * - deep
      - 1,000,000
      - 96
@@ -93,15 +93,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 217.7 ± 11.3
-     - 0.38264 ± 0.00041
+     - 23.5 ± 0.1
+     - 0.38164 ± 0.0004
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - faiss Lloyd
      - 25
-     - 986.9 ± 87.6
+     - 582.2 ± 9.4
      - 0.38496 ± 0.00028
    * - spacev
      - 1,000,000
@@ -117,8 +117,8 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 140.6 ± 2.7
-     - 7650.2 ± 3.4
+     - 16.4 ± 0.4
+     - 7592.8 ± 7.6
    * - spacev
      - 1,000,000
      - 100
@@ -133,15 +133,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 191.7 ± 4.7
-     - 7620.8 ± 5.2
+     - 27.2 ± 0.1
+     - 7570.4 ± 4.5
    * - spacev
      - 1,000,000
      - 100
      - 16,384
      - faiss Lloyd
      - 25
-     - 979.0 ± 121.6
+     - 574.6 ± 16.6
      - 7682.4 ± 4.5
    * - ssnpp
      - 1,000,000
@@ -157,8 +157,8 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 106.9 ± 4.5
-     - 1.1307e+05 ± 22
+     - 41.2 ± 0.2
+     - 1.1278e+05 ± 28
    * - ssnpp
      - 1,000,000
      - 256
@@ -173,13 +173,13 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 175.0 ± 11.6
-     - 1.1292e+05 ± 33
+     - 68.2 ± 0.2
+     - 1.127e+05 ± 38
    * - ssnpp
      - 1,000,000
      - 256
      - 16,384
      - faiss Lloyd
      - 25
-     - 825.4 ± 11.3
+     - 569.8 ± 16.6
      - 1.1353e+05 ± 24
