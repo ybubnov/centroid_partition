@@ -1,11 +1,11 @@
-E-Means benchmark, v1.0.3, AMD Ryzen 7 3700X, Windows
-=====================================================
+E-Means benchmark, v1.0.4, Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz, Linux
+==========================================================================
 
-:Date: 2026-12-11
-:Processor: AMD64 Family 23 Model 113 Stepping 0, AuthenticAMD (16 logical CPUs)
-:Operating system: Windows
+:Date: 2026-12-12
+:Processor: Intel(R) Core(TM) i5-7200U CPU @ 2.50GHz (4 logical CPUs)
+:Operating system: Linux
 :faiss: 1.16.1
-:centroid_partition: 1.0.3
+:centroid_partition: 1.0.4
 :Seeds: 3
 
 Mean ± standard deviation over the seeds. The time is of the training only,
@@ -29,7 +29,7 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - centroid_partition E-Means
      - 3
-     - 24.8 ± 0.3
+     - 124.8 ± 1.3
      - 54388 ± 21
    * - sift
      - 1,000,000
@@ -37,15 +37,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 113.3 ± 0.4
-     - 54283 ± 32
+     - 158.7 ± 0.3
+     - 54281 ± 42
    * - sift
      - 1,000,000
      - 128
      - 16,384
      - centroid_partition E-Means
      - 5
-     - 37.5 ± 0.1
+     - 188.0 ± 0.2
      - 54284 ± 57
    * - sift
      - 1,000,000
@@ -53,63 +53,63 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 188.2 ± 0.3
-     - 54260 ± 38
+     - 264.6 ± 0.5
+     - 54233 ± 6.1
    * - sift
      - 1,000,000
      - 128
      - 16,384
      - faiss Lloyd
      - 25
-     - 949.2 ± 1.4
-     - 54439 ± 24
+     - 930.6 ± 8.9
+     - 54442 ± 21
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - centroid_partition E-Means
      - 3
-     - 18.2 ± 0.0
-     - 0.3833 ± 0.0003
+     - 98.8 ± 0.2
+     - 0.38355 ± 0.00043
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - faiss E-Means
      - 3
-     - 90.4 ± 0.2
-     - 0.38212 ± 0.00067
+     - 130.3 ± 0.1
+     - 0.38231 ± 0.00045
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - centroid_partition E-Means
      - 5
-     - 27.3 ± 0.0
-     - 0.38258 ± 0.00026
+     - 148.0 ± 0.2
+     - 0.38271 ± 0.00015
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - faiss E-Means
      - 5
-     - 151.7 ± 0.7
-     - 0.38169 ± 0.00014
+     - 216.8 ± 0.2
+     - 0.38171 ± 0.00025
    * - deep
      - 1,000,000
      - 96
      - 16,384
      - faiss Lloyd
      - 25
-     - 908.7 ± 1.8
-     - 0.38491 ± 0.00028
+     - 779.7 ± 13.5
+     - 0.38494 ± 0.00034
    * - spacev
      - 1,000,000
      - 100
      - 16,384
      - centroid_partition E-Means
      - 3
-     - 19.2 ± 0.0
+     - 101.3 ± 0.3
      - 7656.5 ± 3.1
    * - spacev
      - 1,000,000
@@ -117,15 +117,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 94.0 ± 0.5
-     - 7591.6 ± 7.5
+     - 133.0 ± 0.5
+     - 7591.5 ± 7.5
    * - spacev
      - 1,000,000
      - 100
      - 16,384
      - centroid_partition E-Means
      - 5
-     - 28.6 ± 0.0
+     - 151.7 ± 0.2
      - 7612.8 ± 7.1
    * - spacev
      - 1,000,000
@@ -133,23 +133,23 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 155.8 ± 0.3
-     - 7570.6 ± 4.5
+     - 230.6 ± 15.6
+     - 7572.4 ± 3.3
    * - spacev
      - 1,000,000
      - 100
      - 16,384
      - faiss Lloyd
      - 25
-     - 913.4 ± 0.9
-     - 7682.5 ± 4.5
+     - 789.2 ± 19.0
+     - 7682.6 ± 4.7
    * - ssnpp
      - 1,000,000
      - 256
      - 16,384
      - centroid_partition E-Means
      - 3
-     - 52.0 ± 0.0
+     - 278.7 ± 0.4
      - 1.1305e+05 ± 16
    * - ssnpp
      - 1,000,000
@@ -157,15 +157,15 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 3
-     - 198.9 ± 0.2
-     - 1.1278e+05 ± 25
+     - 262.1 ± 0.1
+     - 1.1279e+05 ± 18
    * - ssnpp
      - 1,000,000
      - 256
      - 16,384
      - centroid_partition E-Means
      - 5
-     - 78.5 ± 0.0
+     - 418.5 ± 0.2
      - 1.1291e+05 ± 20
    * - ssnpp
      - 1,000,000
@@ -173,13 +173,13 @@ An epoch of Lloyd is one of its iterations.
      - 16,384
      - faiss E-Means
      - 5
-     - 331.0 ± 0.2
-     - 1.1269e+05 ± 24
+     - 436.2 ± 0.5
+     - 1.1268e+05 ± 14
    * - ssnpp
      - 1,000,000
      - 256
      - 16,384
      - faiss Lloyd
      - 25
-     - 1127.8 ± 0.7
-     - 1.1352e+05 ± 2
+     - 1624.9 ± 9.2
+     - 1.1352e+05 ± 24
