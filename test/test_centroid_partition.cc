@@ -76,7 +76,7 @@ TEMPLATE_TEST_CASE(
     // The kernel packs the panels of 8 to 64 centroids, and some of the numbers
     // are around the sizes of the panels.
     const auto k = GENERATE(as<std::size_t>{}, 1, 3, 5, 16, 33, 64, 65, 130, 1025, 2047, 4100);
-    const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16);
+    const auto dim = GENERATE(as<std::size_t>{}, 1, 3, 16, 300);
     // The number of points can be zero, and it is not a multiple of the block size.
     const auto n = GENERATE(as<std::size_t>{}, 0, 1, 3, 4, 5, 9, 70, 100, 127, 129, 258, 600);
     auto rng = make_random_number_generator();
